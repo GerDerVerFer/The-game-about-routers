@@ -377,7 +377,20 @@ async function init() {
   internetNode.updateVisuals();
 
   // --- GAME CYCLE ---
+  const timeEl = document
+    .getElementById("top-bar")!
+    .querySelector(".stat:last-child") as HTMLDivElement;
+  let gameTimeMinutes = 9 * 60;
+
   app.ticker.add((ticker) => {
+    // 1 секунда реального времени = 1 игровая минута
+    gameTimeMinutes += ticker.deltaMS / 1000;
+    if (gameTimeMinutes >= 24 * 60) gameTimeMinutes -= 24 * 60; // Сброс через сутки
+
+    const hours = Math.floor(gameTimeMinutes / 60);
+    const mins = Math.floor(gameTimeMinutes % 60);
+    timeEl.innerText = `Время: ${hours.toString().padStart(2, "0")}:${mins.toString().padStart(2, "0")}`;
+
     // Alert
     scene.nodes.tick(ticker.deltaMS, (node) => {
       showWorldAlert(
@@ -412,36 +425,52 @@ async function init() {
           node.data instanceof ClientNode ||
           node.data instanceof ExternalNode
         ) {
-          const targetServer = allNodes.find(
+          // 1. Searching for servers
+          const allServers = allNodes.filter(
             (n) => n.data instanceof ServerNode && n.data.status === "active",
           );
 
-          if (targetServer) {
-            const path = scene.links.findPathTo(
-              targetServer.data.id,
-              node.data.id,
-            );
-            if (path) {
+          if (allServers.length > 0) {
+            // 2. Sorting by LOAD
+            allServers.sort((a, b) => a.data.currentLoad - b.data.currentLoad);
+
+            let bestPath: string[] | null = null;
+            let targetServerId: string | null = null;
+
+            // 3. Searching path to server
+            for (const server of allServers) {
+              // If overloaded, going to next
+              if (server.data.currentLoad >= server.data.maxCapacity) continue;
+
+              const path = scene.links.findPathTo(server.data.id, node.data.id);
+              if (path) {
+                bestPath = path;
+                targetServerId = server.data.id;
+                break; // Found
+              }
+            }
+
+            // 4 Spawning if there a server
+            if (bestPath && targetServerId) {
               const packetCount = node.data instanceof ExternalNode ? 3 : 1;
 
               for (let i = 0; i < packetCount; i++) {
-                // Async packets
                 setTimeout(
                   () => {
-                    if (isGameOver) return; // Game stopped
+                    if (isGameOver) return;
                     const packetType = node.data.getGeneratedPacketType();
                     if (packetType) {
                       scene.packets.spawn(
-                        path,
+                        bestPath!,
                         packetType,
                         node.data.id,
-                        targetServer.data.id,
+                        targetServerId!,
                         false,
                       );
                     }
                   },
                   i * 200 + Math.random() * 100,
-                ); // DElay
+                );
               }
             }
           }
