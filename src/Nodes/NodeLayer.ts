@@ -66,9 +66,15 @@ export class NodeLayer {
     const nodesArray = Array.from(this.nodes.values());
     for (let i = nodesArray.length - 1; i >= 0; i--) {
       const view = nodesArray[i];
+
+      // Counting With scale
+      const nodeScale = view.data.type === "external" ? 1.5 : 1;
+      const actualSize = NODE.SIZE * nodeScale;
+
       const dx = x - view.data.x;
       const dy = y - view.data.y;
-      if (Math.abs(dx) <= NODE.SIZE / 2 && Math.abs(dy) <= NODE.SIZE / 2) {
+
+      if (Math.abs(dx) <= actualSize / 2 && Math.abs(dy) <= actualSize / 2) {
         return view;
       }
     }

@@ -9,6 +9,7 @@ import {
   RouterNode,
   FirewallNode,
   type NodeTypes,
+  CryptoNode,
 } from "./Nodes/Types";
 
 export type ToolMode = "pan" | "connect";
@@ -201,6 +202,11 @@ async function init() {
         statusHtml += `<button id="btn-firewall-rule" style="background: ${ruleColor}; color: #fff; border: none; padding: 10px; width: 100%; border-radius: 4px; font-weight: bold; cursor: pointer; margin-top: 8px;">${ruleText}</button>`;
       }
 
+      if (nodeView.data.type === "crypto") {
+        statusHtml += `<p style="color: #fbbf24; margin-top: 8px;">Шифрование трафика: ВКЛ</p>`;
+        statusHtml += `<p style="color: #94a3b8; font-size: 12px;">Приносит x${ECONOMY.ENCRYPTED_INCOME_MULT} дохода</p>`;
+      }
+
       statusHtml += `<button id="btn-toggle" style="background: #636973; color: #fff; border: none; padding: 10px; width: 100%; border-radius: 4px; font-weight: bold; cursor: pointer; margin-top: 8px;">Выключить устройство</button>`;
     } else if (nodeView.data.status === "rebooting") {
       const rebootPercent = Math.round(
@@ -280,7 +286,7 @@ async function init() {
 
   // --- PACKET LOGIC ---
   scene.packets.onServerReceiveRequest = (requestPacket) => {
-    if (requestPacket.type === "malicious") return; // Сервер не отвечает на вирусы
+    if (requestPacket.type === "malicious") return;
 
     const server = scene.nodes.get(requestPacket.targetId);
     const client = scene.nodes.get(requestPacket.sourceId);
@@ -288,12 +294,14 @@ async function init() {
     if (server && client) {
       const returnPath = scene.links.findPathTo(client.data.id, server.data.id);
       if (returnPath) {
+        // Flag
         scene.packets.spawn(
           returnPath,
           "data",
           server.data.id,
           client.data.id,
-          true,
+          true, // isResponse
+          requestPacket.isEncrypted, // Encrypted flag
         );
       }
     }
@@ -301,8 +309,12 @@ async function init() {
 
   scene.packets.onPacketArrive = (packet) => {
     if (packet.type === "data") {
-      budget += ECONOMY.INCOME_PER_CLIENT;
-      actualIncomeAccumulator += ECONOMY.INCOME_PER_CLIENT;
+      const income = packet.isEncrypted
+        ? ECONOMY.INCOME_PER_CLIENT * ECONOMY.ENCRYPTED_INCOME_MULT
+        : ECONOMY.INCOME_PER_CLIENT;
+
+      budget += income;
+      actualIncomeAccumulator += income;
     } else if (packet.type === "malicious") {
       budget -= ECONOMY.PENALTY;
       const serverNode = scene.nodes.get(packet.path[packet.path.length - 1]);
@@ -383,9 +395,9 @@ async function init() {
   let gameTimeMinutes = 9 * 60;
 
   app.ticker.add((ticker) => {
-    // 1 секунда реального времени = 1 игровая минута
+    // Time
     gameTimeMinutes += ticker.deltaMS / 1000;
-    if (gameTimeMinutes >= 24 * 60) gameTimeMinutes -= 24 * 60; // Сброс через сутки
+    if (gameTimeMinutes >= 24 * 60) gameTimeMinutes -= 24 * 60; // Day cycle
 
     const hours = Math.floor(gameTimeMinutes / 60);
     const mins = Math.floor(gameTimeMinutes % 60);
@@ -533,33 +545,21 @@ async function init() {
       const toNode = scene.nodes.get(toId);
       if (!fromNode || !toNode) return;
 
-      const isServer = (n: typeof fromNode) => n.data.type === "server";
-      const isClient = (n: typeof fromNode) =>
-        n.data.type === "client" || n.data.type === "external";
-      const isTransit = (n: typeof fromNode) =>
-        n.data.type === "router" || n.data.type === "firewall";
+      const fromIsServer = fromNode.data instanceof ServerNode;
+      const toIsServer = toNode.data instanceof ServerNode;
 
-      // 1. SERVER can be connected only to Router or FW
-      if (
-        (isServer(fromNode) && !isTransit(toNode)) ||
-        (isServer(toNode) && !isTransit(fromNode))
-      ) {
-        showWorldAlert(
-          "Сервер подключается только к сети (Роутер/Фаервол)!",
-          toNode.data.x,
-          toNode.data.y,
-          "error",
-        );
-        return;
-      }
+      const fromIsNetwork =
+        fromNode.data instanceof RouterNode ||
+        fromNode.data instanceof FirewallNode ||
+        fromNode.data instanceof CryptoNode;
+      const toIsNetwork =
+        toNode.data instanceof RouterNode ||
+        toNode.data instanceof FirewallNode ||
+        toNode.data instanceof CryptoNode;
 
-      // Clients and internet are allowning FW - router connections only
-      if (
-        (isClient(fromNode) && !isTransit(toNode) && !isClient(toNode)) ||
-        (isClient(toNode) && !isTransit(fromNode) && !isClient(fromNode))
-      ) {
+      if ((fromIsServer && !toIsNetwork) || (toIsServer && !fromIsNetwork)) {
         showWorldAlert(
-          "Клиент/Интернет подключается только к сети!",
+          "Сервер подключается только через Роутер/Фаервол/СКЗИ!",
           toNode.data.x,
           toNode.data.y,
           "error",

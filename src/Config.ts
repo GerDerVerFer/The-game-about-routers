@@ -36,6 +36,7 @@ export const COLOR = {
   PACKET: 0x3b82f6,
   PACKET_RESPONCE: 0x22c55e,
   PACKET_MALICIOUS: 0xef4444,
+  PACKET_ENCRYPTED: 0xfbbf24,
 
   // Node base colors
   NODE_BG: 0x1e2430,
@@ -105,5 +106,6 @@ export const ECONOMY = {
   INCOME_PER_CLIENT: 25,
   BANKRUPCY_TIME: 60, // seconds
   REFUND_USED: 0.5,
+  ENCRYPTED_INCOME_MULT: 2.5,
   REFUND_UNUSED: 1.0,
 } as const;

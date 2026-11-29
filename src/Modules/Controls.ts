@@ -3,6 +3,7 @@ import type { CanvasRenderer } from "./Canvas";
 import type { ToolMode } from "../main";
 import { GRID } from "../Config";
 import type { NodeView } from "../Nodes/NodeView";
+import { ExternalNode } from "../Nodes/Types";
 
 export function installCameraControls(
   app: Application,
@@ -187,6 +188,17 @@ export function installCameraControls(
 
     const clickedNode = scene.nodes.hitTest(worldPos.x, worldPos.y);
     if (clickedNode) {
+      // Preventing deletion of internet node
+      if (clickedNode.data instanceof ExternalNode) {
+        onAlert(
+          "Интернет нельзя удалить, это внешняя среда!",
+          e.clientX,
+          e.clientY,
+          "error",
+        );
+        return;
+      }
+
       if (selectedNode === clickedNode) {
         selectedNode = null;
         onSelectNode(null);

@@ -25,6 +25,7 @@ export interface Packet {
   sourceId: string;
   targetId: string;
   isResponse: boolean;
+  isEncrypted: boolean;
 }
 
 // Nodes
@@ -61,6 +62,7 @@ export function createPacket(
     progress: 0,
     currentSegment: 0,
     sourceId,
+    isEncrypted: false,
     targetId,
     isResponse,
   };
@@ -160,6 +162,15 @@ export class ServerNode extends BaseNode {
   }
 }
 
+// SKZI, encrypting packets for more income
+export class CryptoNode extends BaseNode {
+  constructor(x: number, y: number) {
+    super("crypto", x, y);
+    this.maxCapacity = 6;
+    this.maxOverloadTime = 8000;
+  }
+}
+
 // Router node has a maximum capacity for packets and dropspackets if overloaded
 export class RouterNode extends BaseNode {
   constructor(x: number, y: number) {
@@ -173,6 +184,8 @@ export class RouterNode extends BaseNode {
 export class ExternalNode extends BaseNode {
   constructor(x: number, y: number) {
     super("external", x, y);
+    this.maxCapacity = 999999;
+    this.maxOverloadTime = 9999999;
   }
 
   public getGeneratedPacketType() {
@@ -221,6 +234,8 @@ export function createNode(type: NodeTypes, x: number, y: number): BaseNode {
       return new ServerNode(x, y);
     case "router":
       return new RouterNode(x, y);
+    case "crypto":
+      return new CryptoNode(x, y);
     default:
       return new StandardNode(type, x, y);
   }

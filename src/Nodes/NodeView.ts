@@ -15,9 +15,12 @@ export class NodeView extends Container {
     this.x = data.x;
     this.y = data.y;
 
-    // BG for node
+    const isExternal = data.type === "external";
+    const nodeScale = isExternal ? 1.5 : 1;
+    const actualSize = Size * nodeScale;
+
     this.bg = new Graphics()
-      .roundRect(-Size / 2, -Size / 2, Size, Size, 8)
+      .roundRect(-actualSize / 2, -actualSize / 2, actualSize, actualSize, 8)
       .fill({ color: COLOR.NODE_BG })
       .stroke({ color: COLOR.NODE_BORDER, width: NODE.BORDER_WIDTH });
 
@@ -36,16 +39,23 @@ export class NodeView extends Container {
     label.anchor.set(0.5);
     label.y = Size / 2 + 20;
 
+    label.y = actualSize / 2 + 20;
+
     this.addChild(this.bg, label, this.progressBar);
     this.updateVisuals();
   }
+
   public setSelected(selected: boolean) {
     this.isSelected = selected;
-    this.updateVisuals(); // Перерисовываем при изменении выделения
+    this.updateVisuals(); // Redrawing
   }
 
   public updateVisuals() {
     this.bg.clear();
+
+    const isExternal = this.data.type === "external";
+    const nodeScale = isExternal ? 1.5 : 1;
+    const actualSize = Size * nodeScale;
 
     // Chnaging border color based on node status
     let borderColor: number = COLOR.NODE_BORDER;
@@ -76,7 +86,13 @@ export class NodeView extends Container {
 
     // Filling the background and border of the node
     this.bg
-      .roundRect(-Size / 2, -Size / 2, Size, Size, NODE.BORDER_RADIUS)
+      .roundRect(
+        -actualSize / 2,
+        -actualSize / 2,
+        actualSize,
+        actualSize,
+        NODE.BORDER_RADIUS,
+      )
       .fill({ color: COLOR.NODE_BG })
       .stroke({ color: borderColor, width: borderWidth });
 
