@@ -88,7 +88,57 @@ export class LinkLayer {
     }
     return undefined;
   }
+  findLeastLoadedPath(
+    targetNodeId: string,
+    startNodeId: string,
+  ): string[] | null {
+    // Searching for simple Paths
+    const paths: string[][] = [];
+    const queue: { nodeId: string; path: string[] }[] = [
+      { nodeId: startNodeId, path: [startNodeId] },
+    ];
 
+    while (queue.length > 0) {
+      const { nodeId, path } = queue.shift()!;
+      if (nodeId === targetNodeId && nodeId !== startNodeId) {
+        paths.push(path);
+        continue; // Found
+      }
+
+      for (const link of this.links.values()) {
+        let nextNodeId: string | null = null;
+        if (link.fromId === nodeId) nextNodeId = link.toId;
+        else if (link.toId === nodeId) nextNodeId = link.fromId;
+
+        // Cycle
+        if (nextNodeId && !path.includes(nextNodeId)) {
+          const nextNode = this.nodeLayer.get(nextNodeId);
+          if (nextNode && nextNode.data.status === "active") {
+            if (nextNode.data.type === "server" && nextNodeId !== targetNodeId)
+              continue;
+            queue.push({ nodeId: nextNodeId, path: [...path, nextNodeId] });
+          }
+        }
+      }
+    }
+
+    if (paths.length === 0) return null;
+
+    // Sorting by load
+    paths.sort((pathA, pathB) => {
+      const loadA = pathA.reduce(
+        (sum, id) => sum + (this.nodeLayer.get(id)?.data.currentLoad || 0),
+        0,
+      );
+      const loadB = pathB.reduce(
+        (sum, id) => sum + (this.nodeLayer.get(id)?.data.currentLoad || 0),
+        0,
+      );
+      return loadA - loadB;
+    });
+
+    return paths[0]; // The lowest load
+  }
   // Method to check if a client node is connected to any server node through links
   findPathTo(targetNodeId: string, startNodeId: string): string[] | null {
     const visited = new Set<string>();
@@ -104,7 +154,6 @@ export class LinkLayer {
       if (nodeId === targetNodeId && nodeId !== startNodeId) {
         return path;
       }
-
       for (const link of this.links.values()) {
         let nextNodeId: string | null = null;
         if (link.fromId === nodeId) nextNodeId = link.toId;
@@ -112,7 +161,15 @@ export class LinkLayer {
 
         if (nextNodeId && !visited.has(nextNodeId)) {
           const nextNode = this.nodeLayer.get(nextNodeId);
+
           if (nextNode && nextNode.data.status === "active") {
+            // Server is endpoint
+            if (
+              nextNode.data.type === "server" &&
+              nextNodeId !== targetNodeId
+            ) {
+              continue;
+            }
             queue.push({ nodeId: nextNodeId, path: [...path, nextNodeId] });
           }
         }
@@ -120,7 +177,6 @@ export class LinkLayer {
     }
     return null;
   }
-
   // Redraw the links on the graphics layer based on the current node positions
   redraw() {
     this.graphics.clear();

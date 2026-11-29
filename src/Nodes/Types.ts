@@ -118,7 +118,7 @@ export abstract class BaseNode {
 
     // Cooling
     if (this.currentLoad > 0) {
-      this.currentLoad = Math.max(0, this.currentLoad - deltaMS / 400);
+      this.currentLoad = Math.max(0, this.currentLoad - deltaMS / 200);
     }
 
     // Heating logic
@@ -164,7 +164,7 @@ export class ServerNode extends BaseNode {
 export class RouterNode extends BaseNode {
   constructor(x: number, y: number) {
     super("router", x, y);
-    this.maxCapacity = 8;
+    this.maxCapacity = 20;
     this.maxOverloadTime = 6000;
   }
 }

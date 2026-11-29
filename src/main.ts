@@ -442,7 +442,11 @@ async function init() {
               // If overloaded, going to next
               if (server.data.currentLoad >= server.data.maxCapacity) continue;
 
-              const path = scene.links.findPathTo(server.data.id, node.data.id);
+              // Searching for less load server
+              const path = scene.links.findLeastLoadedPath(
+                server.data.id,
+                node.data.id,
+              );
               if (path) {
                 bestPath = path;
                 targetServerId = server.data.id;
@@ -527,25 +531,35 @@ async function init() {
     (fromId, toId) => {
       const fromNode = scene.nodes.get(fromId);
       const toNode = scene.nodes.get(toId);
-
       if (!fromNode || !toNode) return;
 
-      // checking if it is a server
-      const fromIsServer = fromNode.data instanceof ServerNode;
-      const toIsServer = toNode.data instanceof ServerNode;
+      const isServer = (n: typeof fromNode) => n.data.type === "server";
+      const isClient = (n: typeof fromNode) =>
+        n.data.type === "client" || n.data.type === "external";
+      const isTransit = (n: typeof fromNode) =>
+        n.data.type === "router" || n.data.type === "firewall";
 
-      // Checking if it is a router or firewall
-      const fromIsNetwork =
-        fromNode.data instanceof RouterNode ||
-        fromNode.data instanceof FirewallNode;
-      const toIsNetwork =
-        toNode.data instanceof RouterNode ||
-        toNode.data instanceof FirewallNode;
-
-      // It's now Server-(Router/Firewall)
-      if ((fromIsServer && !toIsNetwork) || (toIsServer && !fromIsNetwork)) {
+      // 1. SERVER can be connected only to Router or FW
+      if (
+        (isServer(fromNode) && !isTransit(toNode)) ||
+        (isServer(toNode) && !isTransit(fromNode))
+      ) {
         showWorldAlert(
-          "Сервер подключается только через Роутер/Фаервол!",
+          "Сервер подключается только к сети (Роутер/Фаервол)!",
+          toNode.data.x,
+          toNode.data.y,
+          "error",
+        );
+        return;
+      }
+
+      // Clients and internet are allowning FW - router connections only
+      if (
+        (isClient(fromNode) && !isTransit(toNode) && !isClient(toNode)) ||
+        (isClient(toNode) && !isTransit(fromNode) && !isClient(fromNode))
+      ) {
+        showWorldAlert(
+          "Клиент/Интернет подключается только к сети!",
           toNode.data.x,
           toNode.data.y,
           "error",
