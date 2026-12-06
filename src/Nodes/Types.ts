@@ -15,6 +15,11 @@ export const NODE_LABELS: Record<NodeTypes, string> = {
 export type NodeStatus =
   "active" | "installing" | "awaiting_config" | "disabled" | "rebooting";
 
+export interface GeneratedPacketDetails {
+  type: "data" | "malicious";
+  isStealth: boolean;
+}
+
 // Packets
 export interface Packet {
   id: string;
@@ -26,6 +31,8 @@ export interface Packet {
   targetId: string;
   isResponse: boolean;
   isEncrypted: boolean;
+  isStealth?: boolean;
+  wasFalsePositive?: boolean;
 }
 
 // Nodes
@@ -65,6 +72,7 @@ export function createPacket(
     isEncrypted: false,
     targetId,
     isResponse,
+    isStealth: false,
   };
 }
 
@@ -88,6 +96,9 @@ export abstract class BaseNode {
 
   currentLoad: number = 0;
   maxCapacity: number = 100;
+  spawnInterval: number = 0; // MS! Spawn interval for generating packets
+  spawnTimer: number = 0;
+  packetsPerSpawn: number = 1;
 
   constructor(type: NodeTypes, x: number, y: number) {
     this.id = `n${nodeIdCounter++}`;
@@ -96,12 +107,66 @@ export abstract class BaseNode {
     this.y = y;
   }
 
-  public getGeneratedPacketType(): "data" | "malicious" | null {
+  public getGeneratedPacketDetails(
+    threatBoost: number = 1,
+  ): GeneratedPacketDetails | null {
+    const totalMalicious = Math.min(0.8, 0.4 * threatBoost);
+    const stealthShare = threatBoost > 1.2 ? 0.5 : 0.375;
+    const stealthChance = totalMalicious * stealthShare;
+    const regularMaliciousChance = totalMalicious - stealthChance;
+    const dataChance = Math.max(0.15, 0.95 - totalMalicious);
+
+    const rand = Math.random();
+    if (rand < dataChance) return { type: "data", isStealth: false };
+    if (rand < dataChance + regularMaliciousChance) {
+      return { type: "malicious", isStealth: false };
+    }
+    if (rand < dataChance + totalMalicious) {
+      return { type: "malicious", isStealth: true };
+    }
     return null;
   }
 
+  public getDisplayLabel(): string {
+    return NODE_LABELS[this.type];
+  }
+
+  public getMinLoad(): number {
+    return 0;
+  }
+
+  public getPacketLoadCost(): number {
+    return 1;
+  }
+
+  public triggerReboot(duration: number = this.rebootDuration): void {
+    this.status = "rebooting";
+    this.rebootTimer = duration;
+    this.currentLoad = 0;
+    this.overloadAccumulator = 0;
+  }
+
+  public shouldSpawn(deltaMS: number, rateMultiplier: number = 1): boolean {
+    if (
+      this.status !== "active" ||
+      this.spawnInterval <= 0 ||
+      rateMultiplier <= 0
+    ) {
+      return false;
+    }
+    this.spawnTimer += deltaMS * rateMultiplier;
+    if (this.spawnTimer >= this.spawnInterval) {
+      this.spawnTimer = Math.min(
+        this.spawnTimer - this.spawnInterval,
+        this.spawnInterval,
+      );
+      return true;
+    }
+    return false;
+  }
+
   public canPassPacket(_packet: Packet): boolean {
-    if (this.status === "rebooting") return false;
+    if (this.status !== "active") return false;
     if (this.currentLoad >= this.maxCapacity) return false;
     return true;
   }
@@ -112,25 +177,29 @@ export abstract class BaseNode {
       this.rebootTimer -= deltaMS;
       if (this.rebootTimer <= 0) {
         this.status = "active"; // Rebooted!
-        this.currentLoad = 0;
+        this.currentLoad = this.getMinLoad();
         this.overloadAccumulator = 0;
       }
       return; // Cant heat or cool
     }
 
     // Cooling
-    if (this.currentLoad > 0) {
-      this.currentLoad = Math.max(0, this.currentLoad - deltaMS / 200);
+    const minLoad = this.getMinLoad();
+    if (this.currentLoad > minLoad) {
+      const coolingPerSec = Math.max(2, this.maxCapacity * 0.5);
+      this.currentLoad = Math.max(
+        minLoad,
+        this.currentLoad - (coolingPerSec * deltaMS) / 1000,
+      );
+    } else if (this.currentLoad < minLoad) {
+      this.currentLoad = minLoad;
     }
 
     // Heating logic
     if (this.currentLoad >= this.maxCapacity) {
       this.overloadAccumulator += deltaMS;
       if (this.overloadAccumulator >= this.maxOverloadTime) {
-        // REbooting
-        this.status = "rebooting";
-        this.rebootTimer = this.rebootDuration;
-        this.currentLoad = 0;
+        this.triggerReboot();
       }
     } else {
       // Cooling
@@ -147,9 +216,11 @@ export abstract class BaseNode {
 export class ClientNode extends BaseNode {
   constructor(x: number, y: number) {
     super("client", x, y);
+    this.spawnInterval = 1800;
   }
-  public getGeneratedPacketType() {
-    return "data" as const;
+
+  public getGeneratedPacketDetails(): GeneratedPacketDetails | null {
+    return { type: "data", isStealth: false };
   }
 }
 
@@ -157,8 +228,8 @@ export class ClientNode extends BaseNode {
 export class ServerNode extends BaseNode {
   constructor(x: number, y: number) {
     super("server", x, y);
-    this.maxCapacity = 10;
-    this.maxOverloadTime = 8000;
+    this.maxCapacity = 14;
+    this.maxOverloadTime = 7000;
   }
 }
 
@@ -166,8 +237,8 @@ export class ServerNode extends BaseNode {
 export class CryptoNode extends BaseNode {
   constructor(x: number, y: number) {
     super("crypto", x, y);
-    this.maxCapacity = 6;
-    this.maxOverloadTime = 8000;
+    this.maxCapacity = 8;
+    this.maxOverloadTime = 6000;
   }
 }
 
@@ -175,7 +246,7 @@ export class CryptoNode extends BaseNode {
 export class RouterNode extends BaseNode {
   constructor(x: number, y: number) {
     super("router", x, y);
-    this.maxCapacity = 20;
+    this.maxCapacity = 28;
     this.maxOverloadTime = 6000;
   }
 }
@@ -186,12 +257,17 @@ export class ExternalNode extends BaseNode {
     super("external", x, y);
     this.maxCapacity = 999999;
     this.maxOverloadTime = 9999999;
+    this.spawnInterval = 1200;
+    this.packetsPerSpawn = 2;
   }
 
-  public getGeneratedPacketType() {
+  public getGeneratedPacketDetails(
+    threatBoost?: number,
+  ): GeneratedPacketDetails | null {
     const rand = Math.random();
-    if (rand < 0.6) return "data" as const;
-    if (rand < 0.9) return "malicious" as const;
+    if (rand < 0.55) return { type: "data", isStealth: false };
+    if (rand < 0.8) return { type: "malicious", isStealth: false };
+    if (rand < 0.95) return { type: "malicious", isStealth: true };
     return null;
   }
 }
@@ -203,14 +279,76 @@ export class FirewallNode extends BaseNode {
   constructor(x: number, y: number) {
     super("firewall", x, y);
     this.maxCapacity = 10;
-    this.maxOverloadTime = 8000;
+    this.maxOverloadTime = 6000;
   }
 
   public canPassPacket(packet: Packet): boolean {
     if (!super.canPassPacket(packet)) return false;
-    if (packet.type === "malicious" && this.blockMalicious) {
+    if (
+      packet.type === "malicious" &&
+      !packet.isStealth &&
+      this.blockMalicious
+    ) {
       return false;
     }
+    return true;
+  }
+}
+
+// IDS IPS node detects malicious packets and can trigger alerts
+export class IDSNode extends BaseNode {
+  ipsMode: boolean = false; // false = IDS (детекция), true = IPS (автоблокировка)
+  falsePositiveChance: number = 0.05; // 5% шанс ложного срабатывания в IPS
+  detectedCount: number = 0;
+  blockedCount: number = 0;
+
+  constructor(x: number, y: number) {
+    super("ids", x, y);
+    this.maxCapacity = 14;
+    this.maxOverloadTime = 7000;
+  }
+
+  public getDisplayLabel(): string {
+    return this.ipsMode ? "IPS" : "IDS";
+  }
+
+  public getMinLoad(): number {
+    return this.ipsMode ? 4 : 0; // Фоновая нагрузка движка глубокой инспекции
+  }
+
+  public getPacketLoadCost(): number {
+    return this.ipsMode ? 2 : 1; // В IPS каждый пакет стоит x2 нагрузки
+  }
+
+  public toggleMode(): void {
+    this.ipsMode = !this.ipsMode;
+    this.triggerReboot();
+  }
+
+  public canPassPacket(packet: Packet): boolean {
+    if (!super.canPassPacket(packet)) return false;
+
+    if (this.ipsMode) {
+      if (packet.type === "malicious") {
+        if (packet.isStealth) {
+          packet.isStealth = false;
+        }
+        this.detectedCount++;
+        this.blockedCount++;
+        return false;
+      }
+
+      if (
+        packet.type === "data" &&
+        !packet.isResponse &&
+        Math.random() < this.falsePositiveChance
+      ) {
+        packet.wasFalsePositive = true;
+        this.blockedCount++;
+        return false;
+      }
+    }
+
     return true;
   }
 }
@@ -236,6 +374,8 @@ export function createNode(type: NodeTypes, x: number, y: number): BaseNode {
       return new RouterNode(x, y);
     case "crypto":
       return new CryptoNode(x, y);
+    case "ids":
+      return new IDSNode(x, y);
     default:
       return new StandardNode(type, x, y);
   }

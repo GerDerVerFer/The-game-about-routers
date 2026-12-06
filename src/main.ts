@@ -1,12 +1,13 @@
 import { Application } from "pixi.js";
-import { COLOR, WORLD, CAMERA, GRID, ECONOMY } from "./Config";
+import { COLOR, WORLD, CAMERA, GRID, ECONOMY, TIME } from "./Config";
+import { DayCycleManager } from "./Modules/Dayсycle";
 import { CanvasRenderer } from "./Modules/Canvas";
 import { installCameraControls } from "./Modules/Controls";
 import {
-  ClientNode,
   ExternalNode,
   ServerNode,
   RouterNode,
+  IDSNode,
   FirewallNode,
   type NodeTypes,
   CryptoNode,
@@ -135,6 +136,7 @@ async function init() {
   function updateInspector(nodeId: string | null, force = false) {
     if (nodeId !== currentInspectorId) force = true;
     currentInspectorId = nodeId;
+    inspectorPanelEl.classList.toggle("is-empty", !nodeId);
 
     if (!nodeId) {
       inspectorContent.className = "empty-msg";
@@ -159,7 +161,13 @@ async function init() {
       nodeView.data.status === "installing"
         ? Math.floor(nodeView.data.installationProgress * 10)
         : "";
-    const stateKey = `${nodeView.data.status}_${loadRounded}_${rebootRounded}_${installProgress}`;
+    const extraState =
+      nodeView.data instanceof FirewallNode
+        ? `fw_${nodeView.data.blockMalicious}`
+        : nodeView.data instanceof IDSNode
+          ? `ids_${nodeView.data.ipsMode}_${nodeView.data.detectedCount}_${nodeView.data.blockedCount}`
+          : "";
+    const stateKey = `${nodeView.data.status}_${loadRounded}_${rebootRounded}_${installProgress}_${extraState}`;
     if (!force && lastInspectorState === stateKey) return;
     lastInspectorState = stateKey;
 
@@ -205,6 +213,23 @@ async function init() {
       if (nodeView.data.type === "crypto") {
         statusHtml += `<p style="color: #fbbf24; margin-top: 8px;">Шифрование трафика: ВКЛ</p>`;
         statusHtml += `<p style="color: #94a3b8; font-size: 12px;">Приносит x${ECONOMY.ENCRYPTED_INCOME_MULT} дохода</p>`;
+      }
+
+      if (nodeView.data instanceof IDSNode) {
+        const modeColor = nodeView.data.ipsMode ? "#38bdf8" : "#f59e0b";
+        const currentModeLabel = nodeView.data.ipsMode
+          ? "IPS (Активная блокировка)"
+          : "IDS (Только детекция)";
+        const btnText = nodeView.data.ipsMode
+          ? "Переключить в IDS (перезагрузка)"
+          : "Переключить в IPS (перезагрузка)";
+        statusHtml += `
+          <p style="margin-top: 8px;">Режим: <strong style="color: ${modeColor};">${currentModeLabel}</strong></p>
+          <p style="color: #94a3b8; font-size: 12px; margin-top: 4px;">
+            Обнаружено: ${nodeView.data.detectedCount} | Заблокировано: ${nodeView.data.blockedCount}
+          </p>
+          <button id="btn-ids-mode" style="background: ${modeColor}; color: #171b24; border: none; padding: 10px; width: 100%; border-radius: 4px; font-weight: bold; cursor: pointer; margin-top: 8px;">${btnText}</button>
+        `;
       }
 
       statusHtml += `<button id="btn-toggle" style="background: #636973; color: #fff; border: none; padding: 10px; width: 100%; border-radius: 4px; font-weight: bold; cursor: pointer; margin-top: 8px;">Выключить устройство</button>`;
@@ -253,6 +278,22 @@ async function init() {
           fwNode.blockMalicious = !fwNode.blockMalicious;
           updateInspector(nodeId, true);
         });
+    }
+
+    if (nodeView.data instanceof IDSNode && nodeView.data.status === "active") {
+      const idsNode = nodeView.data;
+
+      document.getElementById("btn-ids-mode")?.addEventListener("click", () => {
+        idsNode.toggleMode();
+        nodeView.updateVisuals();
+        showWorldAlert(
+          `Перезагрузка: переход в ${idsNode.getDisplayLabel()}`,
+          idsNode.x,
+          idsNode.y,
+          "reboot",
+        );
+        updateInspector(nodeId, true);
+      });
     }
 
     if (
@@ -332,12 +373,20 @@ async function init() {
     updateFinanceUI();
   };
 
+  scene.packets.onThreatDetected = (_packet, idsNode) => {
+    showWorldAlert(
+      "Скрытая угроза обнаружена!",
+      idsNode.x,
+      idsNode.y,
+      "warning",
+    );
+  };
+
   scene.packets.onPacketBlocked = (packet) => {
     const blockerId = packet.path[packet.currentSegment + 1];
     const blocker = scene.nodes.get(blockerId);
     if (!blocker) return;
 
-    // REbooted
     if (blocker.data.status === "rebooting") return;
 
     if (
@@ -348,7 +397,7 @@ async function init() {
         "currentLoad" in blocker.data &&
         "maxCapacity" in blocker.data &&
         blocker.data.currentLoad >= blocker.data.maxCapacity &&
-        Math.random() < 0.2 // 20% шанс, чтобы не спамило
+        Math.random() < 0.2
       ) {
         showWorldAlert(
           "Перегрузка! Пакеты сброшены",
@@ -370,7 +419,23 @@ async function init() {
           "Трафик заблокирован фаерволом",
           blocker.data.x,
           blocker.data.y,
-          "info", // Изменили на голубой "info", чтобы отличать от перегрузки
+          "info",
+        );
+      }
+    } else if (blocker.data instanceof IDSNode) {
+      if (packet.wasFalsePositive) {
+        showWorldAlert(
+          "Ложное срабатывание IPS!",
+          blocker.data.x,
+          blocker.data.y,
+          "warning",
+        );
+      } else if (packet.type === "malicious") {
+        showWorldAlert(
+          "IPS заблокировал угрозу!",
+          blocker.data.x,
+          blocker.data.y,
+          "success",
         );
       }
     }
@@ -389,22 +454,117 @@ async function init() {
   internetNode.updateVisuals();
 
   // --- GAME CYCLE ---
-  const timeEl = document
-    .getElementById("top-bar")!
-    .querySelector(".stat:last-child") as HTMLDivElement;
-  let gameTimeMinutes = 9 * 60;
+  const dayCycle = new DayCycleManager();
+  let timeScale = 1;
+
+  const timeWidgetEl = document.getElementById("time-widget")!;
+  const timeEl = document.getElementById("ui-time")!;
+  const phaseEl = document.getElementById("ui-phase")!;
+  const eventBannerEl = document.getElementById("event-banner")!;
+  const eventTextEl = document.getElementById("ui-event-text")!;
+  const inspectorPanelEl = document.getElementById("inspector")!;
+  let transientNoticeText: string | null = null;
+  let transientNoticeTimer = 0;
+  const speedBtns = [
+    document.getElementById("speed-0")!,
+    document.getElementById("speed-1")!,
+    document.getElementById("speed-2")!,
+  ];
+
+  function setTimeScale(scale: number) {
+    timeScale = scale;
+    speedBtns[0].classList.toggle("active", scale === 0);
+    speedBtns[1].classList.toggle("active", scale === 1);
+    speedBtns[2].classList.toggle("active", scale === 2);
+  }
+
+  speedBtns[0].addEventListener("click", () => setTimeScale(0));
+  speedBtns[1].addEventListener("click", () => setTimeScale(1));
+  speedBtns[2].addEventListener("click", () => setTimeScale(2));
+
+  function updateTimeUI() {
+    const phase = dayCycle.getCurrentPhase();
+    timeEl.innerText = `День ${dayCycle.day} · ${dayCycle.getFormattedTime()}`;
+    phaseEl.innerText = phase.label;
+    phaseEl.style.color = phase.color;
+
+    const bannerText = dayCycle.activeEvent?.label ?? transientNoticeText;
+    if (bannerText) {
+      eventBannerEl.classList.remove("hidden");
+      eventTextEl.innerText = bannerText;
+    } else {
+      eventBannerEl.classList.add("hidden");
+    }
+  }
+
+  function showBannerNotice(text: string, durationMs: number = 3500) {
+    transientNoticeText = text;
+    transientNoticeTimer = durationMs;
+  }
 
   app.ticker.add((ticker) => {
-    // Time
-    gameTimeMinutes += ticker.deltaMS / 1000;
-    if (gameTimeMinutes >= 24 * 60) gameTimeMinutes -= 24 * 60; // Day cycle
+    if (isGameOver) return;
 
-    const hours = Math.floor(gameTimeMinutes / 60);
-    const mins = Math.floor(gameTimeMinutes % 60);
-    timeEl.innerText = `Время: ${hours.toString().padStart(2, "0")}:${mins.toString().padStart(2, "0")}`;
+    if (transientNoticeTimer > 0) {
+      transientNoticeTimer -= ticker.deltaMS;
+      if (transientNoticeTimer <= 0) {
+        transientNoticeText = null;
+      }
+    }
+
+    updateTimeUI();
+
+    if (timeScale === 0) return;
+    const scaledDelta = ticker.deltaMS * timeScale;
+
+    // Day cycle & events
+    dayCycle.tick(scaledDelta, {
+      onPhaseChange: () => {
+        timeWidgetEl.classList.remove("phase-flash");
+        void timeWidgetEl.offsetWidth;
+        timeWidgetEl.classList.add("phase-flash");
+        setTimeout(() => timeWidgetEl.classList.remove("phase-flash"), 900);
+      },
+      onPayday: (day) => {
+        const billableCount = scene.nodes
+          .getAll()
+          .filter(
+            (n) =>
+              n.data.status === "active" && !(n.data instanceof ExternalNode),
+          ).length;
+        const salary = TIME.PAYDAY_BASE + billableCount * TIME.PAYDAY_PER_NODE;
+        budget -= salary;
+        updateFinanceUI();
+        showBannerNotice(`День ${day}: зарплата отделу (-$${salary})`);
+      },
+      onFirmwareUpdate: () => {
+        const candidates = scene.nodes
+          .getAll()
+          .filter(
+            (n) =>
+              n.data.status === "active" &&
+              (n.data instanceof RouterNode ||
+                n.data instanceof FirewallNode ||
+                n.data instanceof CryptoNode ||
+                n.data instanceof IDSNode),
+          );
+        if (candidates.length === 0) return;
+
+        const target =
+          candidates[Math.floor(Math.random() * candidates.length)];
+        target.data.triggerReboot(3000);
+        target.updateVisuals();
+        showWorldAlert(
+          "Плановое обновление ПО (3с)",
+          target.data.x,
+          target.data.y,
+          "reboot",
+        );
+      },
+    });
 
     // Alert
-    scene.nodes.tick(ticker.deltaMS, (node) => {
+    scene.nodes.tick(scaledDelta, (node) => {
       showWorldAlert(
         "Устройство ушло в перезагрузку!",
         node.x,
@@ -413,85 +573,58 @@ async function init() {
       );
     });
 
-    scene.packets.tick(ticker.deltaMS);
+    // Packet spawning by each node's spawnInterval & time of day
+    const allNodes = scene.nodes.getAll();
+    const activeNodes = allNodes.filter(
+      (node) => node.data.status === "active",
+    );
+
+    const clientRate = dayCycle.getClientRateMult();
+    const externalRate = dayCycle.getExternalRateMult();
+    const threatBoost = dayCycle.getThreatBoost();
+
+    for (const node of activeNodes) {
+      const rateMult =
+        node.data instanceof ExternalNode ? externalRate : clientRate;
+
+      if (node.data.shouldSpawn(scaledDelta, rateMult)) {
+        const route = scene.links.findOptimalServerPath(node.data.id);
+        if (route) {
+          const { path: bestPath, targetId: targetServerId } = route;
+          for (let i = 0; i < node.data.packetsPerSpawn; i++) {
+            const details =
+              node.data instanceof ExternalNode
+                ? node.data.getGeneratedPacketDetails(threatBoost)
+                : node.data.getGeneratedPacketDetails();
+            if (details) {
+              scene.packets.spawn(
+                bestPath,
+                details.type,
+                node.data.id,
+                targetServerId,
+                false,
+                false,
+                details.isStealth,
+              );
+            }
+          }
+        }
+      }
+    }
+
+    scene.packets.tick(scaledDelta);
 
     if (currentInspectorId) updateInspector(currentInspectorId);
 
-    timeSinceLastFinanceTick += ticker.deltaMS;
+    timeSinceLastFinanceTick += scaledDelta;
     if (timeSinceLastFinanceTick >= 1000) {
       timeSinceLastFinanceTick -= 1000;
-      if (isGameOver) return;
-
-      const allNodes = scene.nodes.getAll();
-      const activeNodes = allNodes.filter(
-        (node) => node.data.status === "active",
-      );
 
       // Counting all except internet node
       const billableNodes = activeNodes.filter(
         (node) => !(node.data instanceof ExternalNode),
       );
       currentUpkeep = billableNodes.length * ECONOMY.UPKEEP_PER_NODE;
-      for (const node of activeNodes) {
-        if (
-          node.data instanceof ClientNode ||
-          node.data instanceof ExternalNode
-        ) {
-          // 1. Searching for servers
-          const allServers = allNodes.filter(
-            (n) => n.data instanceof ServerNode && n.data.status === "active",
-          );
-
-          if (allServers.length > 0) {
-            // 2. Sorting by LOAD
-            allServers.sort((a, b) => a.data.currentLoad - b.data.currentLoad);
-
-            let bestPath: string[] | null = null;
-            let targetServerId: string | null = null;
-
-            // 3. Searching path to server
-            for (const server of allServers) {
-              // If overloaded, going to next
-              if (server.data.currentLoad >= server.data.maxCapacity) continue;
-
-              // Searching for less load server
-              const path = scene.links.findLeastLoadedPath(
-                server.data.id,
-                node.data.id,
-              );
-              if (path) {
-                bestPath = path;
-                targetServerId = server.data.id;
-                break; // Found
-              }
-            }
-
-            // 4 Spawning if there a server
-            if (bestPath && targetServerId) {
-              const packetCount = node.data instanceof ExternalNode ? 3 : 1;
-
-              for (let i = 0; i < packetCount; i++) {
-                setTimeout(
-                  () => {
-                    if (isGameOver) return;
-                    const packetType = node.data.getGeneratedPacketType();
-                    if (packetType) {
-                      scene.packets.spawn(
-                        bestPath!,
-                        packetType,
-                        node.data.id,
-                        targetServerId!,
-                        false,
-                      );
-                    }
-                  },
-                  i * 200 + Math.random() * 100,
-                );
-              }
-            }
-          }
-        }
-      }
 
       currentIncome = actualIncomeAccumulator;
       actualIncomeAccumulator = 0; // Resetting
@@ -551,15 +684,17 @@ async function init() {
       const fromIsNetwork =
         fromNode.data instanceof RouterNode ||
         fromNode.data instanceof FirewallNode ||
-        fromNode.data instanceof CryptoNode;
+        fromNode.data instanceof CryptoNode ||
+        fromNode.data instanceof IDSNode;
       const toIsNetwork =
         toNode.data instanceof RouterNode ||
         toNode.data instanceof FirewallNode ||
-        toNode.data instanceof CryptoNode;
+        toNode.data instanceof CryptoNode ||
+        toNode.data instanceof IDSNode;
 
       if ((fromIsServer && !toIsNetwork) || (toIsServer && !fromIsNetwork)) {
         showWorldAlert(
-          "Сервер подключается только через Роутер/Фаервол/СКЗИ!",
+          "Сервер подключается только через Роутер/Фаервол/СКЗИ/IDS!",
           toNode.data.x,
           toNode.data.y,
           "error",

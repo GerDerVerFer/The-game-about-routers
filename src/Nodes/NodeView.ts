@@ -1,5 +1,5 @@
 import { Container, Graphics, Text, TextStyle } from "pixi.js";
-import { type BaseNode, NODE_LABELS } from "./Types";
+import { type BaseNode } from "./Types";
 import { COLOR, NODE } from "../Config";
 
 const Size = NODE.SIZE;
@@ -8,7 +8,9 @@ export class NodeView extends Container {
   public readonly data: BaseNode;
   private bg: Graphics;
   private progressBar: Graphics;
+  private labelText: Text;
   private isSelected: boolean = false;
+
   constructor(data: BaseNode) {
     super();
     this.data = data;
@@ -24,24 +26,22 @@ export class NodeView extends Container {
       .fill({ color: COLOR.NODE_BG })
       .stroke({ color: COLOR.NODE_BORDER, width: NODE.BORDER_WIDTH });
 
-    // Addind progressbar for installation progress
+    // Adding progressbar for installation progress
     this.progressBar = new Graphics();
     this.progressBar.y = Size / 2 + 4;
 
-    const label = new Text({
-      text: NODE_LABELS[data.type],
+    this.labelText = new Text({
+      text: data.getDisplayLabel(),
       style: new TextStyle({
         fontFamily: "Cascadia Mono",
         fontSize: 12,
         fill: COLOR.NODE_TEXT,
       }),
     });
-    label.anchor.set(0.5);
-    label.y = Size / 2 + 20;
+    this.labelText.anchor.set(0.5);
+    this.labelText.y = actualSize / 2 + 20;
 
-    label.y = actualSize / 2 + 20;
-
-    this.addChild(this.bg, label, this.progressBar);
+    this.addChild(this.bg, this.labelText, this.progressBar);
     this.updateVisuals();
   }
 
@@ -52,6 +52,11 @@ export class NodeView extends Container {
 
   public updateVisuals() {
     this.bg.clear();
+
+    const nextLabel = this.data.getDisplayLabel();
+    if (this.labelText.text !== nextLabel) {
+      this.labelText.text = nextLabel;
+    }
 
     const isExternal = this.data.type === "external";
     const nodeScale = isExternal ? 1.5 : 1;

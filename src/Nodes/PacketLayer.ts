@@ -1,5 +1,11 @@
 import { Container, Graphics } from "pixi.js";
-import { createPacket, type Packet, CryptoNode } from "./Types";
+import {
+  createPacket,
+  type Packet,
+  type BaseNode,
+  CryptoNode,
+  IDSNode,
+} from "./Types";
 import type { NodeLayer } from "./NodeLayer";
 import { COLOR, PACKET } from "../Config";
 
@@ -16,6 +22,7 @@ export class PacketLayer {
   public onPacketArrive?: (packet: Packet) => void;
   public onPacketBlocked?: (packet: Packet) => void;
   public onServerReceiveRequest?: (packet: Packet) => void;
+  public onThreatDetected?: (packet: Packet, idsNode: BaseNode) => void;
 
   constructor(nodeLayer: NodeLayer) {
     this.nodeLayer = nodeLayer;
@@ -28,6 +35,7 @@ export class PacketLayer {
     targetId: string,
     isResponse: boolean = false,
     isEncrypted: boolean = false,
+    isStealth: boolean = false,
   ) {
     if (path.length < 2) return;
 
@@ -37,6 +45,7 @@ export class PacketLayer {
 
     const packet = createPacket(path, type, sourceId, targetId, isResponse);
     packet.isEncrypted = isEncrypted; // Flag
+    packet.isStealth = isStealth;
     this.packets.set(packet.id, packet);
 
     const view = new Graphics();
@@ -55,6 +64,8 @@ export class PacketLayer {
       color = COLOR.PACKET_ENCRYPTED; // Enc
     } else if (packet.isResponse) {
       color = COLOR.PACKET_RESPONCE; // greem
+    } else if (packet.type === "malicious" && packet.isStealth) {
+      color = COLOR.PACKET;
     } else if (packet.type === "malicious") {
       color = COLOR.PACKET_MALICIOUS; // red
     }
@@ -69,7 +80,6 @@ export class PacketLayer {
 
       const fromNode = this.nodeLayer.get(packet.path[packet.currentSegment]);
       const toNode = this.nodeLayer.get(packet.path[packet.currentSegment + 1]);
-
       if (!fromNode || !toNode) {
         view.destroy();
         this.views.delete(id);
@@ -103,9 +113,23 @@ export class PacketLayer {
           !packet.isEncrypted
         ) {
           packet.isEncrypted = true;
-          this.updatePacketVisual(packet, view); // Перекрашиваем в золотой прямо на лету!
+          this.updatePacketVisual(packet, view); // MONEY! QUE PROFITA!
         }
 
+        // IDS logic (in IDS mode, remove stealth and report the threat)
+        if (
+          toNode.data instanceof IDSNode &&
+          !toNode.data.ipsMode &&
+          packet.type === "malicious" &&
+          packet.isStealth
+        ) {
+          packet.isStealth = false;
+          toNode.data.detectedCount++;
+          this.updatePacketVisual(packet, view);
+          if (this.onThreatDetected) {
+            this.onThreatDetected(packet, toNode.data); // Stop right there, stealthy one!
+          }
+        }
         // Request
         if (toNode.data.type === "server" && !packet.isResponse) {
           if (this.onServerReceiveRequest) this.onServerReceiveRequest(packet);
