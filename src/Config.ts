@@ -110,3 +110,13 @@ export const ECONOMY = {
   ENCRYPTED_INCOME_MULT: 2.5,
   REFUND_UNUSED: 1.0,
 } as const;
+
+// ============================================================================
+// TIME & DAY CYCLE CONSTANTS
+export const TIME = {
+  START_HOUR: 9,
+  MINUTES_PER_REAL_SECOND: 4,
+  PAYDAY_HOUR: 18,
+  PAYDAY_BASE: 120,
+  PAYDAY_PER_NODE: 25,
+} as const;

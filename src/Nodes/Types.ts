@@ -107,7 +107,23 @@ export abstract class BaseNode {
     this.y = y;
   }
 
-  public getGeneratedPacketDetails(): GeneratedPacketDetails | null {
+  public getGeneratedPacketDetails(
+    threatBoost: number = 1,
+  ): GeneratedPacketDetails | null {
+    const totalMalicious = Math.min(0.8, 0.4 * threatBoost);
+    const stealthShare = threatBoost > 1.2 ? 0.5 : 0.375;
+    const stealthChance = totalMalicious * stealthShare;
+    const regularMaliciousChance = totalMalicious - stealthChance;
+    const dataChance = Math.max(0.15, 0.95 - totalMalicious);
+
+    const rand = Math.random();
+    if (rand < dataChance) return { type: "data", isStealth: false };
+    if (rand < dataChance + regularMaliciousChance) {
+      return { type: "malicious", isStealth: false };
+    }
+    if (rand < dataChance + totalMalicious) {
+      return { type: "malicious", isStealth: true };
+    }
     return null;
   }
 
@@ -130,9 +146,15 @@ export abstract class BaseNode {
     this.overloadAccumulator = 0;
   }
 
-  public shouldSpawn(deltaMS: number): boolean {
-    if (this.status !== "active" || this.spawnInterval <= 0) return false;
-    this.spawnTimer += deltaMS;
+  public shouldSpawn(deltaMS: number, rateMultiplier: number = 1): boolean {
+    if (
+      this.status !== "active" ||
+      this.spawnInterval <= 0 ||
+      rateMultiplier <= 0
+    ) {
+      return false;
+    }
+    this.spawnTimer += deltaMS * rateMultiplier;
     if (this.spawnTimer >= this.spawnInterval) {
       this.spawnTimer = Math.min(
         this.spawnTimer - this.spawnInterval,
@@ -239,7 +261,9 @@ export class ExternalNode extends BaseNode {
     this.packetsPerSpawn = 2;
   }
 
-  public getGeneratedPacketDetails(): GeneratedPacketDetails | null {
+  public getGeneratedPacketDetails(
+    threatBoost?: number,
+  ): GeneratedPacketDetails | null {
     const rand = Math.random();
     if (rand < 0.55) return { type: "data", isStealth: false };
     if (rand < 0.8) return { type: "malicious", isStealth: false };

@@ -1,5 +1,6 @@
 import { Application } from "pixi.js";
-import { COLOR, WORLD, CAMERA, GRID, ECONOMY } from "./Config";
+import { COLOR, WORLD, CAMERA, GRID, ECONOMY, TIME } from "./Config";
+import { DayCycleManager } from "./Modules/Dayсycle";
 import { CanvasRenderer } from "./Modules/Canvas";
 import { installCameraControls } from "./Modules/Controls";
 import {
@@ -135,6 +136,7 @@ async function init() {
   function updateInspector(nodeId: string | null, force = false) {
     if (nodeId !== currentInspectorId) force = true;
     currentInspectorId = nodeId;
+    inspectorPanelEl.classList.toggle("is-empty", !nodeId);
 
     if (!nodeId) {
       inspectorContent.className = "empty-msg";
@@ -452,24 +454,117 @@ async function init() {
   internetNode.updateVisuals();
 
   // --- GAME CYCLE ---
-  const timeEl = document
-    .getElementById("top-bar")!
-    .querySelector(".stat:last-child") as HTMLDivElement;
-  let gameTimeMinutes = 9 * 60;
+  const dayCycle = new DayCycleManager();
+  let timeScale = 1;
+
+  const timeWidgetEl = document.getElementById("time-widget")!;
+  const timeEl = document.getElementById("ui-time")!;
+  const phaseEl = document.getElementById("ui-phase")!;
+  const eventBannerEl = document.getElementById("event-banner")!;
+  const eventTextEl = document.getElementById("ui-event-text")!;
+  const inspectorPanelEl = document.getElementById("inspector")!;
+  let transientNoticeText: string | null = null;
+  let transientNoticeTimer = 0;
+  const speedBtns = [
+    document.getElementById("speed-0")!,
+    document.getElementById("speed-1")!,
+    document.getElementById("speed-2")!,
+  ];
+
+  function setTimeScale(scale: number) {
+    timeScale = scale;
+    speedBtns[0].classList.toggle("active", scale === 0);
+    speedBtns[1].classList.toggle("active", scale === 1);
+    speedBtns[2].classList.toggle("active", scale === 2);
+  }
+
+  speedBtns[0].addEventListener("click", () => setTimeScale(0));
+  speedBtns[1].addEventListener("click", () => setTimeScale(1));
+  speedBtns[2].addEventListener("click", () => setTimeScale(2));
+
+  function updateTimeUI() {
+    const phase = dayCycle.getCurrentPhase();
+    timeEl.innerText = `День ${dayCycle.day} · ${dayCycle.getFormattedTime()}`;
+    phaseEl.innerText = phase.label;
+    phaseEl.style.color = phase.color;
+
+    const bannerText = dayCycle.activeEvent?.label ?? transientNoticeText;
+    if (bannerText) {
+      eventBannerEl.classList.remove("hidden");
+      eventTextEl.innerText = bannerText;
+    } else {
+      eventBannerEl.classList.add("hidden");
+    }
+  }
+
+  function showBannerNotice(text: string, durationMs: number = 3500) {
+    transientNoticeText = text;
+    transientNoticeTimer = durationMs;
+  }
 
   app.ticker.add((ticker) => {
     if (isGameOver) return;
 
-    // Time
-    gameTimeMinutes += ticker.deltaMS / 1000;
-    if (gameTimeMinutes >= 24 * 60) gameTimeMinutes -= 24 * 60; // Day cycle
+    if (transientNoticeTimer > 0) {
+      transientNoticeTimer -= ticker.deltaMS;
+      if (transientNoticeTimer <= 0) {
+        transientNoticeText = null;
+      }
+    }
 
-    const hours = Math.floor(gameTimeMinutes / 60);
-    const mins = Math.floor(gameTimeMinutes % 60);
-    timeEl.innerText = `Время: ${hours.toString().padStart(2, "0")}:${mins.toString().padStart(2, "0")}`;
+    updateTimeUI();
+
+    if (timeScale === 0) return;
+    const scaledDelta = ticker.deltaMS * timeScale;
+
+    // Day cycle & events
+    dayCycle.tick(scaledDelta, {
+      onPhaseChange: () => {
+        timeWidgetEl.classList.remove("phase-flash");
+        void timeWidgetEl.offsetWidth;
+        timeWidgetEl.classList.add("phase-flash");
+        setTimeout(() => timeWidgetEl.classList.remove("phase-flash"), 900);
+      },
+      onPayday: (day) => {
+        const billableCount = scene.nodes
+          .getAll()
+          .filter(
+            (n) =>
+              n.data.status === "active" && !(n.data instanceof ExternalNode),
+          ).length;
+        const salary = TIME.PAYDAY_BASE + billableCount * TIME.PAYDAY_PER_NODE;
+        budget -= salary;
+        updateFinanceUI();
+        showBannerNotice(`День ${day}: зарплата отделу (-$${salary})`);
+      },
+      onFirmwareUpdate: () => {
+        const candidates = scene.nodes
+          .getAll()
+          .filter(
+            (n) =>
+              n.data.status === "active" &&
+              (n.data instanceof RouterNode ||
+                n.data instanceof FirewallNode ||
+                n.data instanceof CryptoNode ||
+                n.data instanceof IDSNode),
+          );
+        if (candidates.length === 0) return;
+
+        const target =
+          candidates[Math.floor(Math.random() * candidates.length)];
+        target.data.triggerReboot(3000);
+        target.updateVisuals();
+        showWorldAlert(
+          "Плановое обновление ПО (3с)",
+          target.data.x,
+          target.data.y,
+          "reboot",
+        );
+      },
+    });
 
     // Alert
-    scene.nodes.tick(ticker.deltaMS, (node) => {
+    scene.nodes.tick(scaledDelta, (node) => {
       showWorldAlert(
         "Устройство ушло в перезагрузку!",
         node.x,
@@ -478,19 +573,29 @@ async function init() {
       );
     });
 
-    // Packet spawning by each node's spawnInterval
+    // Packet spawning by each node's spawnInterval & time of day
     const allNodes = scene.nodes.getAll();
     const activeNodes = allNodes.filter(
       (node) => node.data.status === "active",
     );
 
+    const clientRate = dayCycle.getClientRateMult();
+    const externalRate = dayCycle.getExternalRateMult();
+    const threatBoost = dayCycle.getThreatBoost();
+
     for (const node of activeNodes) {
-      if (node.data.shouldSpawn(ticker.deltaMS)) {
+      const rateMult =
+        node.data instanceof ExternalNode ? externalRate : clientRate;
+
+      if (node.data.shouldSpawn(scaledDelta, rateMult)) {
         const route = scene.links.findOptimalServerPath(node.data.id);
         if (route) {
           const { path: bestPath, targetId: targetServerId } = route;
           for (let i = 0; i < node.data.packetsPerSpawn; i++) {
-            const details = node.data.getGeneratedPacketDetails();
+            const details =
+              node.data instanceof ExternalNode
+                ? node.data.getGeneratedPacketDetails(threatBoost)
+                : node.data.getGeneratedPacketDetails();
             if (details) {
               scene.packets.spawn(
                 bestPath,
@@ -507,11 +612,11 @@ async function init() {
       }
     }
 
-    scene.packets.tick(ticker.deltaMS);
+    scene.packets.tick(scaledDelta);
 
     if (currentInspectorId) updateInspector(currentInspectorId);
 
-    timeSinceLastFinanceTick += ticker.deltaMS;
+    timeSinceLastFinanceTick += scaledDelta;
     if (timeSinceLastFinanceTick >= 1000) {
       timeSinceLastFinanceTick -= 1000;
 

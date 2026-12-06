@@ -1,20 +1,39 @@
 <!doctype html>
-<html lang="en">
+<html lang="ru">
 
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Network Architect</title>
   <link rel="stylesheet" href="/style.css" />
 </head>
 
 <body>
-  <!-- Верхняя панель (Статус) -->
+  <!-- Верхняя панель (Финансы) -->
   <div id="top-bar">
     <div class="stat">Бюджет: <span id="ui-budget" style="color: #4ade80;">$0</span></div>
     <div class="stat">Доход: <span id="ui-income" style="color: #4ade80;">+$0/с</span></div>
     <div class="stat">Расход: <span id="ui-upkeep" style="color: #f87171;">-$0/с</span></div>
-    <div class="stat">Время: NAN</div>
+  </div>
+
+  <!-- Виджет времени, скорости и событий -->
+  <div id="hud-center-top">
+    <div id="time-widget">
+      <div class="time-info">
+        <span id="ui-time">День 1 · 09:00</span>
+        <span id="ui-phase">Рабочее утро</span>
+      </div>
+      <div class="speed-controls">
+        <button id="speed-0" class="speed-btn" title="Пауза (Space)">Пауза</button>
+        <button id="speed-1" class="speed-btn active">1x</button>
+        <button id="speed-2" class="speed-btn">2x</button>
+      </div>
+    </div>
+
+    <div id="event-banner" class="hidden">
+      <span class="event-dot"></span>
+      <span id="ui-event-text"></span>
+    </div>
   </div>
 
   <!-- Левая панель (Каталог) -->
@@ -29,7 +48,7 @@
   </div>
 
   <!-- Inspector  -->
-  <div id="inspector">
+  <div id="inspector" class="is-empty">
     <h3>Инспектор</h3>
     <div id="inspector-content" class="empty-msg">
       Выберите устройство на схеме для просмотра деталей.

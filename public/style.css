@@ -12,21 +12,28 @@ body {
   user-select: none;
 }
 
+button {
+  font-family: inherit;
+  color: inherit;
+}
+
 canvas {
   display: block;
   position: absolute;
   top: 0;
   left: 0;
   z-index: 1;
+  touch-action: none;
 }
 
+/* --- Верхняя панель (Финансы) --- */
 #top-bar {
   position: absolute;
   top: 0;
   left: 0;
   width: 100%;
   height: 48px;
-  background: #1f2430;
+  background: rgba(31, 36, 48, 0.96);
   border-bottom: 1px solid #2a2f3a;
   display: flex;
   align-items: center;
@@ -35,22 +42,149 @@ canvas {
   gap: 24px;
 }
 
-.stat { font-size: 14px; }
-.stat span { color: #4ade80; font-weight: bold; }
+.stat {
+  font-size: 14px;
+  white-space: nowrap;
+}
 
+.stat span {
+  color: #4ade80;
+  font-weight: bold;
+}
+
+/* --- Отдельный виджет времени и событий --- */
+#hud-center-top {
+  position: absolute;
+  top: 60px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  z-index: 12;
+  pointer-events: none;
+  max-width: calc(100% - 32px);
+}
+
+#time-widget {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: rgba(31, 36, 48, 0.94);
+  border: 1px solid #2a2f3a;
+  border-radius: 8px;
+  padding: 6px 10px 6px 14px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  transition: border-color 0.3s ease, box-shadow 0.3s ease;
+}
+
+#time-widget.phase-flash {
+  border-color: #38bdf8;
+  box-shadow: 0 0 16px rgba(56, 189, 248, 0.25);
+}
+
+.time-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+#ui-time {
+  font-weight: bold;
+  color: #e2e8f0;
+}
+
+#ui-phase {
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: #171b24;
+  border: 1px solid #2a2f3a;
+}
+
+.speed-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 10px;
+  border-left: 1px solid #2a2f3a;
+}
+
+.speed-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  color: #94a3b8;
+  padding: 4px 10px;
+  border-radius: 4px;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.speed-btn:hover {
+  background: #2a2f3a;
+  color: #cfd5de;
+}
+
+.speed-btn.active {
+  background: #3f4552;
+  border-color: #636973;
+  color: #ffffff;
+  font-weight: bold;
+}
+
+#event-banner {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(31, 36, 48, 0.94);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  border-radius: 6px;
+  padding: 5px 12px;
+  font-size: 12px;
+  color: #fbbf24;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  white-space: nowrap;
+}
+
+#event-banner.hidden {
+  display: none;
+}
+
+.event-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #f59e0b;
+  flex-shrink: 0;
+  animation: eventPulse 1.4s ease-in-out infinite;
+}
+
+@keyframes eventPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.4; transform: scale(0.75); }
+}
+
+/* --- Каталог --- */
 #catalog {
   position: absolute;
   top: 48px;
   left: 0;
   width: 220px;
   height: calc(100% - 48px);
-  background: #1f2430;
+  background: rgba(31, 36, 48, 0.96);
   border-right: 1px solid #2a2f3a;
   padding: 16px;
   z-index: 10;
   display: flex;
   flex-direction: column;
   gap: 8px;
+  overflow-y: auto;
 }
 
 #catalog h3 {
@@ -58,18 +192,20 @@ canvas {
   color: #636973;
   text-transform: uppercase;
   letter-spacing: 1px;
-  margin-bottom: 8px;
+  margin-bottom: 4px;
 }
 
 #catalog button {
   background: #2a2f3a;
   border: 1px solid #3f4552;
   color: #cfd5de;
-  padding: 10px;
+  padding: 10px 12px;
   text-align: left;
-  border-radius: 4px;
+  border-radius: 6px;
+  font-size: 13px;
   cursor: pointer;
-  transition: 0.2s;
+  transition: background 0.15s, border-color 0.15s, transform 0.1s;
+  flex-shrink: 0;
 }
 
 #catalog button:hover {
@@ -77,23 +213,31 @@ canvas {
   border-color: #636973;
 }
 
+#catalog button:active {
+  transform: translateY(1px);
+}
+
+/* --- Инспектор --- */
 #inspector {
   position: absolute;
   top: 48px;
   right: 0;
-  width: 250px;
+  width: 260px;
   height: calc(100% - 48px);
-  background: #1f2430;
+  background: rgba(31, 36, 48, 0.96);
   border-left: 1px solid #2a2f3a;
   padding: 16px;
   z-index: 10;
   display: flex;
   flex-direction: column;
+  overflow-y: auto;
+  font-size: 13px;
+  line-height: 1.45;
 }
 
 #inspector h3 {
-  font-size: 16px;
-  margin-bottom: 16px;
+  font-size: 15px;
+  margin-bottom: 14px;
   border-bottom: 1px solid #2a2f3a;
   padding-bottom: 8px;
 }
@@ -105,54 +249,63 @@ canvas {
   line-height: 1.5;
 }
 
+/* --- Нижняя панель (Инструменты) --- */
 #bottom-bar {
   position: absolute;
   bottom: 16px;
   left: 50%;
   transform: translateX(-50%);
-  background: #1f2430;
+  background: rgba(31, 36, 48, 0.94);
   border: 1px solid #2a2f3a;
-  padding: 8px;
+  padding: 6px;
   border-radius: 8px;
   display: flex;
-  gap: 8px;
+  gap: 6px;
   z-index: 10;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
 
 #bottom-bar button {
   background: transparent;
   border: 1px solid transparent;
-  color: #cfd5de;
+  color: #94a3b8;
   padding: 6px 16px;
-  border-radius: 4px;
+  border-radius: 5px;
+  font-size: 13px;
   cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+#bottom-bar button:hover {
+  background: #2a2f3a;
+  color: #cfd5de;
 }
 
 #bottom-bar button.active {
   background: #3f4552;
   border-color: #636973;
+  color: #ffffff;
   font-weight: bold;
 }
 
+/* --- Всплывающие алерты на схеме --- */
 .alert-popup {
   position: absolute;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: bold;
   pointer-events: none;
   z-index: 100;
-  text-shadow: 0 2px 4px rgba(0,0,0,0.8);
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
   white-space: nowrap;
   transform: translate(-50%, -50%);
   animation: floatUpAndFade 1.5s ease-out forwards;
 }
 
 .alert-error { color: #f87171; }
-.alert-warning { color: #f59e0b; } 
-.alert-success { color: #4ade80; } 
-.alert-info { color: #77A3E6; } 
-.alert-reboot { color: #a855f7; } 
-.alert-info { color: #38bdf8; } 
-
+.alert-warning { color: #f59e0b; }
+.alert-success { color: #4ade80; }
+.alert-info { color: #38bdf8; }
+.alert-reboot { color: #a855f7; }
 
 @keyframes floatUpAndFade {
   0% { opacity: 1; transform: translate(-50%, -50%) translateY(0); }
