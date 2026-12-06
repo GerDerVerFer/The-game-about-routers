@@ -3,10 +3,10 @@ import { COLOR, WORLD, CAMERA, GRID, ECONOMY } from "./Config";
 import { CanvasRenderer } from "./Modules/Canvas";
 import { installCameraControls } from "./Modules/Controls";
 import {
-  ClientNode,
   ExternalNode,
   ServerNode,
   RouterNode,
+  IDSNode,
   FirewallNode,
   type NodeTypes,
   CryptoNode,
@@ -159,7 +159,13 @@ async function init() {
       nodeView.data.status === "installing"
         ? Math.floor(nodeView.data.installationProgress * 10)
         : "";
-    const stateKey = `${nodeView.data.status}_${loadRounded}_${rebootRounded}_${installProgress}`;
+    const extraState =
+      nodeView.data instanceof FirewallNode
+        ? `fw_${nodeView.data.blockMalicious}`
+        : nodeView.data instanceof IDSNode
+          ? `ids_${nodeView.data.ipsMode}_${nodeView.data.detectedCount}_${nodeView.data.blockedCount}`
+          : "";
+    const stateKey = `${nodeView.data.status}_${loadRounded}_${rebootRounded}_${installProgress}_${extraState}`;
     if (!force && lastInspectorState === stateKey) return;
     lastInspectorState = stateKey;
 
@@ -205,6 +211,23 @@ async function init() {
       if (nodeView.data.type === "crypto") {
         statusHtml += `<p style="color: #fbbf24; margin-top: 8px;">Шифрование трафика: ВКЛ</p>`;
         statusHtml += `<p style="color: #94a3b8; font-size: 12px;">Приносит x${ECONOMY.ENCRYPTED_INCOME_MULT} дохода</p>`;
+      }
+
+      if (nodeView.data instanceof IDSNode) {
+        const modeColor = nodeView.data.ipsMode ? "#38bdf8" : "#f59e0b";
+        const currentModeLabel = nodeView.data.ipsMode
+          ? "IPS (Активная блокировка)"
+          : "IDS (Только детекция)";
+        const btnText = nodeView.data.ipsMode
+          ? "Переключить в IDS (перезагрузка)"
+          : "Переключить в IPS (перезагрузка)";
+        statusHtml += `
+          <p style="margin-top: 8px;">Режим: <strong style="color: ${modeColor};">${currentModeLabel}</strong></p>
+          <p style="color: #94a3b8; font-size: 12px; margin-top: 4px;">
+            Обнаружено: ${nodeView.data.detectedCount} | Заблокировано: ${nodeView.data.blockedCount}
+          </p>
+          <button id="btn-ids-mode" style="background: ${modeColor}; color: #171b24; border: none; padding: 10px; width: 100%; border-radius: 4px; font-weight: bold; cursor: pointer; margin-top: 8px;">${btnText}</button>
+        `;
       }
 
       statusHtml += `<button id="btn-toggle" style="background: #636973; color: #fff; border: none; padding: 10px; width: 100%; border-radius: 4px; font-weight: bold; cursor: pointer; margin-top: 8px;">Выключить устройство</button>`;
@@ -253,6 +276,22 @@ async function init() {
           fwNode.blockMalicious = !fwNode.blockMalicious;
           updateInspector(nodeId, true);
         });
+    }
+
+    if (nodeView.data instanceof IDSNode && nodeView.data.status === "active") {
+      const idsNode = nodeView.data;
+
+      document.getElementById("btn-ids-mode")?.addEventListener("click", () => {
+        idsNode.toggleMode();
+        nodeView.updateVisuals();
+        showWorldAlert(
+          `Перезагрузка: переход в ${idsNode.getDisplayLabel()}`,
+          idsNode.x,
+          idsNode.y,
+          "reboot",
+        );
+        updateInspector(nodeId, true);
+      });
     }
 
     if (
@@ -332,12 +371,20 @@ async function init() {
     updateFinanceUI();
   };
 
+  scene.packets.onThreatDetected = (_packet, idsNode) => {
+    showWorldAlert(
+      "Скрытая угроза обнаружена!",
+      idsNode.x,
+      idsNode.y,
+      "warning",
+    );
+  };
+
   scene.packets.onPacketBlocked = (packet) => {
     const blockerId = packet.path[packet.currentSegment + 1];
     const blocker = scene.nodes.get(blockerId);
     if (!blocker) return;
 
-    // REbooted
     if (blocker.data.status === "rebooting") return;
 
     if (
@@ -348,7 +395,7 @@ async function init() {
         "currentLoad" in blocker.data &&
         "maxCapacity" in blocker.data &&
         blocker.data.currentLoad >= blocker.data.maxCapacity &&
-        Math.random() < 0.2 // 20% шанс, чтобы не спамило
+        Math.random() < 0.2
       ) {
         showWorldAlert(
           "Перегрузка! Пакеты сброшены",
@@ -370,7 +417,23 @@ async function init() {
           "Трафик заблокирован фаерволом",
           blocker.data.x,
           blocker.data.y,
-          "info", // Изменили на голубой "info", чтобы отличать от перегрузки
+          "info",
+        );
+      }
+    } else if (blocker.data instanceof IDSNode) {
+      if (packet.wasFalsePositive) {
+        showWorldAlert(
+          "Ложное срабатывание IPS!",
+          blocker.data.x,
+          blocker.data.y,
+          "warning",
+        );
+      } else if (packet.type === "malicious") {
+        showWorldAlert(
+          "IPS заблокировал угрозу!",
+          blocker.data.x,
+          blocker.data.y,
+          "success",
         );
       }
     }
@@ -395,6 +458,8 @@ async function init() {
   let gameTimeMinutes = 9 * 60;
 
   app.ticker.add((ticker) => {
+    if (isGameOver) return;
+
     // Time
     gameTimeMinutes += ticker.deltaMS / 1000;
     if (gameTimeMinutes >= 24 * 60) gameTimeMinutes -= 24 * 60; // Day cycle
@@ -413,6 +478,35 @@ async function init() {
       );
     });
 
+    // Packet spawning by each node's spawnInterval
+    const allNodes = scene.nodes.getAll();
+    const activeNodes = allNodes.filter(
+      (node) => node.data.status === "active",
+    );
+
+    for (const node of activeNodes) {
+      if (node.data.shouldSpawn(ticker.deltaMS)) {
+        const route = scene.links.findOptimalServerPath(node.data.id);
+        if (route) {
+          const { path: bestPath, targetId: targetServerId } = route;
+          for (let i = 0; i < node.data.packetsPerSpawn; i++) {
+            const details = node.data.getGeneratedPacketDetails();
+            if (details) {
+              scene.packets.spawn(
+                bestPath,
+                details.type,
+                node.data.id,
+                targetServerId,
+                false,
+                false,
+                details.isStealth,
+              );
+            }
+          }
+        }
+      }
+    }
+
     scene.packets.tick(ticker.deltaMS);
 
     if (currentInspectorId) updateInspector(currentInspectorId);
@@ -420,78 +514,12 @@ async function init() {
     timeSinceLastFinanceTick += ticker.deltaMS;
     if (timeSinceLastFinanceTick >= 1000) {
       timeSinceLastFinanceTick -= 1000;
-      if (isGameOver) return;
-
-      const allNodes = scene.nodes.getAll();
-      const activeNodes = allNodes.filter(
-        (node) => node.data.status === "active",
-      );
 
       // Counting all except internet node
       const billableNodes = activeNodes.filter(
         (node) => !(node.data instanceof ExternalNode),
       );
       currentUpkeep = billableNodes.length * ECONOMY.UPKEEP_PER_NODE;
-      for (const node of activeNodes) {
-        if (
-          node.data instanceof ClientNode ||
-          node.data instanceof ExternalNode
-        ) {
-          // 1. Searching for servers
-          const allServers = allNodes.filter(
-            (n) => n.data instanceof ServerNode && n.data.status === "active",
-          );
-
-          if (allServers.length > 0) {
-            // 2. Sorting by LOAD
-            allServers.sort((a, b) => a.data.currentLoad - b.data.currentLoad);
-
-            let bestPath: string[] | null = null;
-            let targetServerId: string | null = null;
-
-            // 3. Searching path to server
-            for (const server of allServers) {
-              // If overloaded, going to next
-              if (server.data.currentLoad >= server.data.maxCapacity) continue;
-
-              // Searching for less load server
-              const path = scene.links.findLeastLoadedPath(
-                server.data.id,
-                node.data.id,
-              );
-              if (path) {
-                bestPath = path;
-                targetServerId = server.data.id;
-                break; // Found
-              }
-            }
-
-            // 4 Spawning if there a server
-            if (bestPath && targetServerId) {
-              const packetCount = node.data instanceof ExternalNode ? 3 : 1;
-
-              for (let i = 0; i < packetCount; i++) {
-                setTimeout(
-                  () => {
-                    if (isGameOver) return;
-                    const packetType = node.data.getGeneratedPacketType();
-                    if (packetType) {
-                      scene.packets.spawn(
-                        bestPath!,
-                        packetType,
-                        node.data.id,
-                        targetServerId!,
-                        false,
-                      );
-                    }
-                  },
-                  i * 200 + Math.random() * 100,
-                );
-              }
-            }
-          }
-        }
-      }
 
       currentIncome = actualIncomeAccumulator;
       actualIncomeAccumulator = 0; // Resetting
@@ -551,15 +579,17 @@ async function init() {
       const fromIsNetwork =
         fromNode.data instanceof RouterNode ||
         fromNode.data instanceof FirewallNode ||
-        fromNode.data instanceof CryptoNode;
+        fromNode.data instanceof CryptoNode ||
+        fromNode.data instanceof IDSNode;
       const toIsNetwork =
         toNode.data instanceof RouterNode ||
         toNode.data instanceof FirewallNode ||
-        toNode.data instanceof CryptoNode;
+        toNode.data instanceof CryptoNode ||
+        toNode.data instanceof IDSNode;
 
       if ((fromIsServer && !toIsNetwork) || (toIsServer && !fromIsNetwork)) {
         showWorldAlert(
-          "Сервер подключается только через Роутер/Фаервол/СКЗИ!",
+          "Сервер подключается только через Роутер/Фаервол/СКЗИ/IDS!",
           toNode.data.x,
           toNode.data.y,
           "error",

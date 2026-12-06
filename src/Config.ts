@@ -104,6 +104,7 @@ export const ECONOMY = {
   } as Record<string, number>,
   UPKEEP_PER_NODE: 5,
   INCOME_PER_CLIENT: 25,
+  INCOME_PER_EXTERNAL: 15,
   BANKRUPCY_TIME: 60, // seconds
   REFUND_USED: 0.5,
   ENCRYPTED_INCOME_MULT: 2.5,

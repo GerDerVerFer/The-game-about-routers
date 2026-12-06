@@ -88,94 +88,111 @@ export class LinkLayer {
     }
     return undefined;
   }
+
+  // Get all links connected to a specific node
+  private getNeighbors(nodeId: string): string[] {
+    const result: string[] = [];
+    for (const link of this.links.values()) {
+      if (link.fromId === nodeId) result.push(link.toId);
+      else if (link.toId === nodeId) result.push(link.fromId);
+    }
+    return result;
+  }
+
+  // Method to find the best path using Dijkstra's algorithm, considering node load and type
+  private findBestPathDijkstra(
+    startNodeId: string,
+    isTarget: (nodeId: string) => boolean,
+  ): string[] | null {
+    const dist = new Map<string, number>();
+    const prev = new Map<string, string>();
+    const visited = new Set<string>();
+    const queue: string[] = [startNodeId];
+
+    dist.set(startNodeId, 0);
+
+    while (queue.length > 0) {
+      // tacking node with the smallest distance
+      queue.sort(
+        (a, b) => (dist.get(a) ?? Infinity) - (dist.get(b) ?? Infinity),
+      );
+      const currentId = queue.shift()!;
+
+      if (visited.has(currentId)) continue;
+      visited.add(currentId);
+
+      // Found a target node, reconstruct the path
+      if (currentId !== startNodeId && isTarget(currentId)) {
+        const path: string[] = [];
+        let curr: string | undefined = currentId;
+        while (curr) {
+          path.unshift(curr);
+          curr = prev.get(curr);
+        }
+        return path;
+      }
+
+      const currentCost = dist.get(currentId) ?? Infinity;
+
+      for (const nextId of this.getNeighbors(currentId)) {
+        if (visited.has(nextId)) continue;
+
+        const nextNode = this.nodeLayer.get(nextId);
+        if (!nextNode || nextNode.data.status !== "active") continue;
+
+        const isGoal = isTarget(nextId);
+        const type = nextNode.data.type;
+
+        // If not target, it can be transit node
+        if (
+          !isGoal &&
+          (type === "server" || type === "client" || type === "external")
+        ) {
+          continue;
+        }
+
+        // Стоимость шага: 1 (за длину) + процент загруженности узла * 12
+        const cap = Math.max(1, nextNode.data.maxCapacity);
+        const loadRatio = nextNode.data.currentLoad / cap;
+        const overloadPenalty = nextNode.data.currentLoad >= cap ? 50 : 0;
+        const stepCost = 1 + loadRatio * 12 + overloadPenalty;
+
+        const newCost = currentCost + stepCost;
+        if (newCost < (dist.get(nextId) ?? Infinity)) {
+          dist.set(nextId, newCost);
+          prev.set(nextId, currentId);
+          queue.push(nextId);
+        }
+      }
+    }
+
+    return null;
+  }
+
+  // Best server path
+  findOptimalServerPath(
+    startNodeId: string,
+  ): { path: string[]; targetId: string } | null {
+    const path = this.findBestPathDijkstra(startNodeId, (id) => {
+      const node = this.nodeLayer.get(id);
+      return (
+        !!node && node.data.type === "server" && node.data.status === "active"
+      );
+    });
+    if (!path) return null;
+    return { path, targetId: path[path.length - 1] };
+  }
+
+  // Best way to specific node
   findLeastLoadedPath(
     targetNodeId: string,
     startNodeId: string,
   ): string[] | null {
-    // Searching for simple Paths
-    const paths: string[][] = [];
-    const queue: { nodeId: string; path: string[] }[] = [
-      { nodeId: startNodeId, path: [startNodeId] },
-    ];
-
-    while (queue.length > 0) {
-      const { nodeId, path } = queue.shift()!;
-      if (nodeId === targetNodeId && nodeId !== startNodeId) {
-        paths.push(path);
-        continue; // Found
-      }
-
-      for (const link of this.links.values()) {
-        let nextNodeId: string | null = null;
-        if (link.fromId === nodeId) nextNodeId = link.toId;
-        else if (link.toId === nodeId) nextNodeId = link.fromId;
-
-        // Cycle
-        if (nextNodeId && !path.includes(nextNodeId)) {
-          const nextNode = this.nodeLayer.get(nextNodeId);
-          if (nextNode && nextNode.data.status === "active") {
-            if (nextNode.data.type === "server" && nextNodeId !== targetNodeId)
-              continue;
-            queue.push({ nodeId: nextNodeId, path: [...path, nextNodeId] });
-          }
-        }
-      }
-    }
-
-    if (paths.length === 0) return null;
-
-    // Sorting by load
-    paths.sort((pathA, pathB) => {
-      const loadA = pathA.reduce(
-        (sum, id) => sum + (this.nodeLayer.get(id)?.data.currentLoad || 0),
-        0,
-      );
-      const loadB = pathB.reduce(
-        (sum, id) => sum + (this.nodeLayer.get(id)?.data.currentLoad || 0),
-        0,
-      );
-      return loadA - loadB;
-    });
-
-    return paths[0]; // The lowest load
+    return this.findBestPathDijkstra(startNodeId, (id) => id === targetNodeId);
   }
-  // Method to check if a client node is connected to any server node through links
+
   findPathTo(targetNodeId: string, startNodeId: string): string[] | null {
-    const visited = new Set<string>();
-    const queue: { nodeId: string; path: string[] }[] = [
-      { nodeId: startNodeId, path: [startNodeId] },
-    ];
-
-    while (queue.length > 0) {
-      const { nodeId, path } = queue.shift()!;
-      if (visited.has(nodeId)) continue;
-      visited.add(nodeId);
-
-      if (nodeId === targetNodeId && nodeId !== startNodeId) {
-        return path;
-      }
-      for (const link of this.links.values()) {
-        let nextNodeId: string | null = null;
-        if (link.fromId === nodeId) nextNodeId = link.toId;
-        else if (link.toId === nodeId) nextNodeId = link.fromId;
-
-        if (nextNodeId && !visited.has(nextNodeId)) {
-          const nextNode = this.nodeLayer.get(nextNodeId);
-
-          if (nextNode && nextNode.data.status === "active") {
-            // Server is endpoint
-            if (
-              nextNode.data.type === "server" &&
-              nextNodeId !== targetNodeId
-            ) {
-              continue;
-            }
-            queue.push({ nodeId: nextNodeId, path: [...path, nextNodeId] });
-          }
-        }
-      }
-    }
-    return null;
+    return this.findLeastLoadedPath(targetNodeId, startNodeId);
   }
   // Redraw the links on the graphics layer based on the current node positions
   redraw() {
