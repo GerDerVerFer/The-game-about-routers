@@ -262,7 +262,7 @@ export class ExternalNode extends BaseNode {
   }
 
   public getGeneratedPacketDetails(
-    threatBoost?: number,
+    _threatBoost?: number,
   ): GeneratedPacketDetails | null {
     const rand = Math.random();
     if (rand < 0.55) return { type: "data", isStealth: false };
