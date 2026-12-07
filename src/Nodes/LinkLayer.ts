@@ -1,4 +1,4 @@
-import { Container, Graphics } from "pixi.js";
+import { Container, Graphics, Text, TextStyle } from "pixi.js";
 import { createLink, type Link } from "./Types";
 import type { NodeLayer } from "./NodeLayer";
 import { COLOR, NODE } from "../Config";
@@ -7,7 +7,9 @@ export class LinkLayer {
   readonly display = new Container();
   private links = new Map<string, Link>();
   private graphics = new Graphics();
+  private labels = new Map<string, Text>();
   private nodeLayer: NodeLayer;
+  private draggedNodeId: string | null = null;
 
   // Initialize the LinkLayer with a reference to the NodeLayer for node position lookups
   constructor(nodeLayer: NodeLayer) {
@@ -29,22 +31,56 @@ export class LinkLayer {
     this.links.set(link.id, link);
     this.redraw();
   }
+
   remove(id: string) {
     if (this.links.has(id)) {
       this.links.delete(id);
+      const label = this.labels.get(id);
+      if (label) {
+        label.destroy();
+        this.labels.delete(id);
+      }
       this.redraw();
     }
   }
+
   removeByNode(nodeId: string) {
     let changed = false;
     for (const [id, link] of this.links.entries()) {
       if (link.fromId === nodeId || link.toId === nodeId) {
         this.links.delete(id);
+        const label = this.labels.get(id);
+        if (label) {
+          label.destroy();
+          this.labels.delete(id);
+        }
         changed = true;
       }
     }
     if (changed) this.redraw();
   }
+
+  exceedsMaxLength(
+    nodeId: string,
+    x: number,
+    y: number,
+    maxLength: number,
+  ): boolean {
+    for (const neighborId of this.getNeighbors(nodeId)) {
+      const neighbor = this.nodeLayer.get(neighborId);
+      if (!neighbor) continue;
+      const dist = Math.hypot(neighbor.data.x - x, neighbor.data.y - y);
+      if (dist > maxLength) return true;
+    }
+    return false;
+  }
+
+  setDraggedNode(nodeId: string | null) {
+    if (this.draggedNodeId === nodeId) return;
+    this.draggedNodeId = nodeId;
+    this.redraw();
+  }
+
   hitTest(x: number, y: number): string | undefined {
     const clickRadius = 10;
     for (const [id, link] of this.links.entries()) {
@@ -112,7 +148,6 @@ export class LinkLayer {
     dist.set(startNodeId, 0);
 
     while (queue.length > 0) {
-      // tacking node with the smallest distance
       queue.sort(
         (a, b) => (dist.get(a) ?? Infinity) - (dist.get(b) ?? Infinity),
       );
@@ -121,7 +156,6 @@ export class LinkLayer {
       if (visited.has(currentId)) continue;
       visited.add(currentId);
 
-      // Found a target node, reconstruct the path
       if (currentId !== startNodeId && isTarget(currentId)) {
         const path: string[] = [];
         let curr: string | undefined = currentId;
@@ -143,7 +177,6 @@ export class LinkLayer {
         const isGoal = isTarget(nextId);
         const type = nextNode.data.type;
 
-        // If not target, it can be transit node
         if (
           !isGoal &&
           (type === "server" || type === "client" || type === "external")
@@ -151,7 +184,6 @@ export class LinkLayer {
           continue;
         }
 
-        // Стоимость шага: 1 (за длину) + процент загруженности узла * 12
         const cap = Math.max(1, nextNode.data.maxCapacity);
         const loadRatio = nextNode.data.currentLoad / cap;
         const overloadPenalty = nextNode.data.currentLoad >= cap ? 50 : 0;
@@ -194,6 +226,7 @@ export class LinkLayer {
   findPathTo(targetNodeId: string, startNodeId: string): string[] | null {
     return this.findLeastLoadedPath(targetNodeId, startNodeId);
   }
+
   // Redraw the links on the graphics layer based on the current node positions
   redraw() {
     this.graphics.clear();
@@ -202,12 +235,62 @@ export class LinkLayer {
       const fromNode = this.nodeLayer.get(link.fromId);
       const toNode = this.nodeLayer.get(link.toId);
 
-      // Only draw the link if both nodes exist
       if (fromNode && toNode) {
+        const dx = toNode.data.x - fromNode.data.x;
+        const dy = toNode.data.y - fromNode.data.y;
+        const dist = Math.hypot(dx, dy);
+        const isOver = dist > NODE.MAX_LINK_LENGTH;
+        const lineColor = isOver ? COLOR.PACKET_MALICIOUS : COLOR.LINK_LINE;
+
         this.graphics
           .moveTo(fromNode.data.x, fromNode.data.y)
           .lineTo(toNode.data.x, toNode.data.y)
-          .stroke({ color: COLOR.LINK_LINE, width: NODE.LINK_WIDTH });
+          .stroke({ color: lineColor, width: NODE.LINK_WIDTH });
+
+        const showLabel =
+          this.draggedNodeId !== null &&
+          (link.fromId === this.draggedNodeId ||
+            link.toId === this.draggedNodeId);
+
+        let label = this.labels.get(link.id);
+        if (showLabel) {
+          if (!label) {
+            label = new Text({
+              text: "",
+              style: new TextStyle({
+                fontFamily: ["Cascadia Mono", "Cascadia Code", "monospace"],
+                fontSize: 10,
+                fill: 0xffffff,
+              }),
+            });
+            label.anchor.set(0.5);
+            this.labels.set(link.id, label);
+            this.display.addChild(label);
+          }
+
+          label.visible = true;
+          const nextText = `${Math.round(dist)}px`;
+          if (label.text !== nextText) {
+            label.text = nextText;
+          }
+
+          label.tint = isOver ? COLOR.PACKET_MALICIOUS : 0x94a3b8;
+          label.alpha = isOver ? 1 : 0.85;
+
+          // Угол линии с переворотом, чтобы текст никогда не был вверх ногами
+          let angle = Math.atan2(dy, dx);
+          if (angle > Math.PI / 2 || angle < -Math.PI / 2) {
+            angle += Math.PI;
+          }
+
+          const midX = (fromNode.data.x + toNode.data.x) / 2;
+          const midY = (fromNode.data.y + toNode.data.y) / 2;
+          label.x = midX + Math.sin(angle) * 10;
+          label.y = midY - Math.cos(angle) * 10;
+          label.rotation = angle;
+        } else if (label) {
+          label.visible = false;
+        }
       }
     }
   }

@@ -16,7 +16,7 @@ export class PacketLayer {
   private nodeLayer: NodeLayer;
 
   // Packet Speed in ppm
-  private readonly speed = PACKET.SPEED;
+  private readonly speed = PACKET.SPEED; // Pixels per millisecond
 
   // Packet arriva callback
   public onPacketArrive?: (packet: Packet) => void;
@@ -89,13 +89,19 @@ export class PacketLayer {
 
       const dx = toNode.data.x - fromNode.data.x;
       const dy = toNode.data.y - fromNode.data.y;
-      const distance = Math.sqrt(dx * dx + dy * dy);
+      const distance = Math.hypot(dx, dy);
+      const hopTime = Math.max(
+        PACKET.MIN_HOP_TIME,
+        Math.min(distance / this.speed, PACKET.MAX_HOP_TIME),
+      );
 
-      packet.progress += (this.speed * deltaMS) / distance;
+      packet.progress += deltaMS / hopTime;
 
       if (packet.progress >= 1) {
         // Incrementing BEFORE check
-        toNode.data.currentLoad += 1;
+        if (toNode.data.status === "active") {
+          toNode.data.currentLoad += toNode.data.getPacketLoadCost(packet);
+        }
 
         if (!toNode.data.canPassPacket(packet)) {
           if (this.onPacketBlocked) this.onPacketBlocked(packet);

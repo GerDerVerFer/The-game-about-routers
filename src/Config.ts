@@ -74,6 +74,8 @@ export const PACKET = {
   PACKET_ALPHA_MALICIOUS: 0.5,
   PACKET_WIDTH: 2,
   SPEED: 0.3, // Pixels per millisecond
+  MIN_HOP_TIME: 300, // MS!
+  MAX_HOP_TIME: 900, // MS!
 } as const;
 
 // ============================================================================
@@ -86,6 +88,7 @@ export const NODE = {
   BORDER_WIDTH_SELECTED: 3,
   BORDER_WIDTH_REBOOTING: 4,
   LABEL_OFFSET_Y: 12,
+  MAX_LINK_LENGTH: 480,
 } as const;
 
 // ============================================================================

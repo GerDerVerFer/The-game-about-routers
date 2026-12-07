@@ -1,7 +1,7 @@
 import type { Application } from "pixi.js";
 import type { CanvasRenderer } from "./Canvas";
 import type { ToolMode } from "../main";
-import { GRID } from "../Config";
+import { GRID, NODE } from "../Config";
 import type { NodeView } from "../Nodes/NodeView";
 import { ExternalNode } from "../Nodes/Types";
 
@@ -25,9 +25,16 @@ export function installCameraControls(
 
   let draggingCamera = false;
   let draggingNode: NodeView | null = null;
+  let hasDraggedNode = false;
+  let dragStartX = 0;
+  let dragStartY = 0;
   let selectedNode: NodeView | null = null;
   let lastX = 0;
   let lastY = 0;
+
+  // Multi-touch pinch state
+  const activePointers = new Map<number, { x: number; y: number }>();
+  let lastPinchDist: number | null = null;
 
   const GRID_SNAP = GRID.SPACING;
 
@@ -42,8 +49,40 @@ export function installCameraControls(
     }
   };
 
+  const getPinchState = () => {
+    const pts = Array.from(activePointers.values());
+    const p1 = pts[0];
+    const p2 = pts[1];
+    return {
+      dist: Math.hypot(p2.x - p1.x, p2.y - p1.y),
+      midX: (p1.x + p2.x) / 2,
+      midY: (p1.y + p2.y) / 2,
+    };
+  };
+
   const onDown = (e: PointerEvent) => {
-    if (e.button !== 0) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    // If two fingers are down, we don't want to drag nodes or the camera, we want to pinch-zoom
+    if (activePointers.size === 2) {
+      if (draggingNode) {
+        draggingNode.data.x = dragStartX;
+        draggingNode.data.y = dragStartY;
+        draggingNode.x = dragStartX;
+        draggingNode.y = dragStartY;
+        draggingNode = null;
+        hasDraggedNode = false;
+        scene.links.setDraggedNode(null);
+      }
+      draggingCamera = false;
+      lastPinchDist = getPinchState().dist;
+      return;
+    }
+
+    if (activePointers.size > 2) return;
+
     const rect = canvas.getBoundingClientRect();
     const sx = e.clientX - rect.left;
     const sy = e.clientY - rect.top;
@@ -97,6 +136,9 @@ export function installCameraControls(
         onSelectNode(clickedNode.data.id);
 
         draggingNode = clickedNode;
+        hasDraggedNode = false;
+        dragStartX = clickedNode.data.x;
+        dragStartY = clickedNode.data.y;
         lastX = e.clientX;
         lastY = e.clientY;
         scene.nodes.display.addChild(clickedNode);
@@ -116,6 +158,37 @@ export function installCameraControls(
   };
 
   const onMove = (e: PointerEvent) => {
+    if (activePointers.has(e.pointerId)) {
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+
+    // Pinch-to-zoom
+    if (activePointers.size === 2) {
+      const pinch = getPinchState();
+      if (lastPinchDist !== null && lastPinchDist > 0 && pinch.dist > 0) {
+        const rect = canvas.getBoundingClientRect();
+        const sx = pinch.midX - rect.left;
+        const sy = pinch.midY - rect.top;
+        const viewW = app.screen.width;
+        const viewH = app.screen.height;
+        const cx = viewW / 2;
+        const cy = viewH / 2;
+
+        const before = camera.screenToWorld(sx, sy, viewW, viewH);
+        const factor = pinch.dist / lastPinchDist;
+        camera.zoom = Math.min(
+          camera.maxZoom,
+          Math.max(camera.minZoom, camera.zoom * factor),
+        );
+        camera.x = before.x - (sx - cx) / camera.zoom;
+        camera.y = before.y - (sy - cy) / camera.zoom;
+
+        onChange();
+      }
+      lastPinchDist = pinch.dist;
+      return;
+    }
+
     if (draggingCamera) {
       camera.x -= (e.clientX - lastX) / camera.zoom;
       camera.y -= (e.clientY - lastY) / camera.zoom;
@@ -126,6 +199,10 @@ export function installCameraControls(
       const dx = (e.clientX - lastX) / camera.zoom;
       const dy = (e.clientY - lastY) / camera.zoom;
 
+      if (!hasDraggedNode && (dx !== 0 || dy !== 0)) {
+        hasDraggedNode = true;
+        scene.links.setDraggedNode(draggingNode.data.id);
+      }
       draggingNode.data.x += dx;
       draggingNode.data.y += dy;
       draggingNode.x = draggingNode.data.x;
@@ -140,25 +217,110 @@ export function installCameraControls(
     }
   };
 
-  const onUp = () => {
+  const onUp = (e: PointerEvent) => {
+    activePointers.delete(e.pointerId);
+    if (activePointers.size < 2) {
+      lastPinchDist = null;
+    }
+
     if (draggingNode) {
       let snappedX = Math.round(draggingNode.data.x / GRID_SNAP) * GRID_SNAP;
       let snappedY = Math.round(draggingNode.data.y / GRID_SNAP) * GRID_SNAP;
 
-      // Ищем свободное место (исключая саму перетаскиваемую ноду)
-      let isOccupied = true;
-      while (isOccupied) {
-        isOccupied = scene.nodes
-          .getAll()
-          .some(
-            (n) =>
-              n !== draggingNode &&
-              n.data.x === snappedX &&
-              n.data.y === snappedY,
-          );
-        if (isOccupied) {
-          snappedX += GRID_SNAP;
-          snappedY += GRID_SNAP;
+      // If the snapped position exceeds the max link length, we need to find a valid position
+      if (
+        scene.links.exceedsMaxLength(
+          draggingNode.data.id,
+          snappedX,
+          snappedY,
+          NODE.MAX_LINK_LENGTH,
+        )
+      ) {
+        let low = 0;
+        let high = 1;
+        for (let i = 0; i < 14; i++) {
+          const mid = (low + high) / 2;
+          const testX = dragStartX + (snappedX - dragStartX) * mid;
+          const testY = dragStartY + (snappedY - dragStartY) * mid;
+          if (
+            scene.links.exceedsMaxLength(
+              draggingNode.data.id,
+              testX,
+              testY,
+              NODE.MAX_LINK_LENGTH,
+            )
+          ) {
+            high = mid;
+          } else {
+            low = mid;
+          }
+        }
+
+        const boundX = dragStartX + (snappedX - dragStartX) * low;
+        const boundY = dragStartY + (snappedY - dragStartY) * low;
+        const baseGridX = Math.round(boundX / GRID_SNAP) * GRID_SNAP;
+        const baseGridY = Math.round(boundY / GRID_SNAP) * GRID_SNAP;
+
+        const candidates: { x: number; y: number; distToTarget: number }[] = [];
+        for (let gx = -2; gx <= 2; gx++) {
+          for (let gy = -2; gy <= 2; gy++) {
+            const cx = baseGridX + gx * GRID_SNAP;
+            const cy = baseGridY + gy * GRID_SNAP;
+            candidates.push({
+              x: cx,
+              y: cy,
+              distToTarget: Math.hypot(cx - snappedX, cy - snappedY),
+            });
+          }
+        }
+        candidates.sort((a, b) => a.distToTarget - b.distToTarget);
+
+        const best = candidates.find(
+          (c) =>
+            !scene.links.exceedsMaxLength(
+              draggingNode!.data.id,
+              c.x,
+              c.y,
+              NODE.MAX_LINK_LENGTH,
+            ) &&
+            !scene.nodes
+              .getAll()
+              .some(
+                (n) =>
+                  n !== draggingNode && n.data.x === c.x && n.data.y === c.y,
+              ),
+        );
+
+        if (best) {
+          snappedX = best.x;
+          snappedY = best.y;
+        } else {
+          snappedX = dragStartX;
+          snappedY = dragStartY;
+        }
+
+        onAlert(
+          `Макс. длина кабеля: ${NODE.MAX_LINK_LENGTH}px`,
+          e.clientX,
+          e.clientY,
+          "warning",
+        );
+      } else {
+        // Looking for a free space to snap to avoid overlapping
+        let isOccupied = true;
+        while (isOccupied) {
+          isOccupied = scene.nodes
+            .getAll()
+            .some(
+              (n) =>
+                n !== draggingNode &&
+                n.data.x === snappedX &&
+                n.data.y === snappedY,
+            );
+          if (isOccupied) {
+            snappedX += GRID_SNAP;
+            snappedY += GRID_SNAP;
+          }
         }
       }
 
@@ -166,11 +328,14 @@ export function installCameraControls(
       draggingNode.data.y = snappedY;
       draggingNode.x = snappedX;
       draggingNode.y = snappedY;
-      scene.links.redraw();
+      hasDraggedNode = false;
+      scene.links.setDraggedNode(null);
       draggingNode = null;
     }
 
-    draggingCamera = false;
+    if (activePointers.size === 0) {
+      draggingCamera = false;
+    }
     canvas.style.cursor = getMode() === "pan" ? "grab" : "crosshair";
   };
 
@@ -241,15 +406,16 @@ export function installCameraControls(
   canvas.addEventListener("pointerdown", onDown);
   window.addEventListener("pointermove", onMove);
   window.addEventListener("pointerup", onUp);
+  window.addEventListener("pointercancel", onUp);
   canvas.addEventListener("contextmenu", onContextMenu);
   canvas.addEventListener("wheel", onWheel, { passive: false });
   canvas.style.cursor = getMode() === "pan" ? "grab" : "crosshair";
 
   const dispose = () => {
     canvas.removeEventListener("pointerdown", onDown);
-
     window.removeEventListener("pointermove", onMove);
     window.removeEventListener("pointerup", onUp);
+    window.removeEventListener("pointercancel", onUp);
     canvas.removeEventListener("contextmenu", onContextMenu);
     canvas.removeEventListener("wheel", onWheel);
   };

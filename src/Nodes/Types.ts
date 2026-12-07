@@ -135,7 +135,7 @@ export abstract class BaseNode {
     return 0;
   }
 
-  public getPacketLoadCost(): number {
+  public getPacketLoadCost(_packet: Packet): number {
     return 1;
   }
 
@@ -240,6 +240,10 @@ export class CryptoNode extends BaseNode {
     this.maxCapacity = 8;
     this.maxOverloadTime = 6000;
   }
+
+  public getPacketLoadCost(packet: Packet): number {
+    return packet.isResponse ? 0.5 : 1;
+  }
 }
 
 // Router node has a maximum capacity for packets and dropspackets if overloaded
@@ -248,6 +252,10 @@ export class RouterNode extends BaseNode {
     super("router", x, y);
     this.maxCapacity = 28;
     this.maxOverloadTime = 6000;
+  }
+
+  public getPacketLoadCost(packet: Packet): number {
+    return packet.isResponse ? 0.5 : 1;
   }
 }
 
@@ -280,6 +288,9 @@ export class FirewallNode extends BaseNode {
     super("firewall", x, y);
     this.maxCapacity = 10;
     this.maxOverloadTime = 6000;
+  }
+  public getPacketLoadCost(packet: Packet): number {
+    return packet.isResponse ? 0 : 1;
   }
 
   public canPassPacket(packet: Packet): boolean {
@@ -316,8 +327,9 @@ export class IDSNode extends BaseNode {
     return this.ipsMode ? 4 : 0; // Фоновая нагрузка движка глубокой инспекции
   }
 
-  public getPacketLoadCost(): number {
-    return this.ipsMode ? 2 : 1; // В IPS каждый пакет стоит x2 нагрузки
+  public getPacketLoadCost(packet: Packet): number {
+    if (packet.isResponse) return 0;
+    return this.ipsMode ? 2 : 1;
   }
 
   public toggleMode(): void {

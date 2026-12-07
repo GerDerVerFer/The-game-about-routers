@@ -311,3 +311,109 @@ canvas {
   0% { opacity: 1; transform: translate(-50%, -50%) translateY(0); }
   100% { opacity: 0; transform: translate(-50%, -50%) translateY(-40px); }
 }
+
+/* --- Адаптация под телефоны и узкие экраны --- */
+@media (max-width: 720px) {
+  #top-bar {
+    height: 40px;
+    padding: 0 10px;
+    gap: 10px;
+    justify-content: space-between;
+  }
+
+  .stat {
+    font-size: 11px;
+  }
+
+  #hud-center-top {
+    top: 48px;
+    width: calc(100% - 16px);
+  }
+
+  #time-widget {
+    width: 100%;
+    justify-content: space-between;
+    padding: 5px 8px;
+    gap: 6px;
+  }
+
+  .time-info {
+    font-size: 11px;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  #ui-phase {
+    font-size: 10px;
+    padding: 1px 6px;
+  }
+
+  .speed-controls {
+    padding-left: 6px;
+    gap: 2px;
+  }
+
+  .speed-btn {
+    padding: 4px 7px;
+    font-size: 11px;
+  }
+
+  #event-banner {
+    font-size: 11px;
+    padding: 4px 10px;
+  }
+
+  #catalog {
+    top: auto;
+    bottom: 62px;
+    left: 8px;
+    right: 8px;
+    width: auto;
+    height: auto;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding: 6px;
+    gap: 6px;
+    border: 1px solid #2a2f3a;
+    border-radius: 8px;
+  }
+
+  #catalog h3 {
+    display: none;
+  }
+
+  #catalog button {
+    padding: 8px 10px;
+    font-size: 12px;
+    white-space: nowrap;
+    text-align: center;
+  }
+
+  #inspector {
+    top: auto;
+    bottom: 114px;
+    left: 8px;
+    right: 8px;
+    width: auto;
+    height: auto;
+    max-height: 42vh;
+    border: 1px solid #2a2f3a;
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  }
+
+  #inspector.is-empty {
+    display: none;
+  }
+
+  #bottom-bar {
+    bottom: 8px;
+    padding: 4px;
+  }
+
+  #bottom-bar button {
+    padding: 6px 14px;
+    font-size: 12px;
+  }
+}

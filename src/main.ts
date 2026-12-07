@@ -1,5 +1,5 @@
 import { Application } from "pixi.js";
-import { COLOR, WORLD, CAMERA, GRID, ECONOMY, TIME } from "./Config";
+import { COLOR, WORLD, CAMERA, GRID, ECONOMY, TIME, NODE } from "./Config";
 import { DayCycleManager } from "./Modules/Dayсycle";
 import { CanvasRenderer } from "./Modules/Canvas";
 import { installCameraControls } from "./Modules/Controls";
@@ -389,16 +389,9 @@ async function init() {
 
     if (blocker.data.status === "rebooting") return;
 
-    if (
-      blocker.data instanceof RouterNode ||
-      blocker.data instanceof ServerNode
-    ) {
-      if (
-        "currentLoad" in blocker.data &&
-        "maxCapacity" in blocker.data &&
-        blocker.data.currentLoad >= blocker.data.maxCapacity &&
-        Math.random() < 0.2
-      ) {
+    // Overload check
+    if (blocker.data.currentLoad >= blocker.data.maxCapacity) {
+      if (Math.random() < 0.2) {
         showWorldAlert(
           "Перегрузка! Пакеты сброшены",
           blocker.data.x,
@@ -406,7 +399,10 @@ async function init() {
           "warning",
         );
       }
-    } else if (blocker.data instanceof FirewallNode) {
+      return;
+    }
+
+    if (blocker.data instanceof FirewallNode) {
       if (packet.type === "malicious") {
         showWorldAlert(
           "Вирус заблокирован!",
@@ -478,9 +474,18 @@ async function init() {
     speedBtns[2].classList.toggle("active", scale === 2);
   }
 
-  speedBtns[0].addEventListener("click", () => setTimeScale(0));
-  speedBtns[1].addEventListener("click", () => setTimeScale(1));
-  speedBtns[2].addEventListener("click", () => setTimeScale(2));
+  speedBtns[0].addEventListener("click", (e) => {
+    (e.currentTarget as HTMLButtonElement).blur();
+    setTimeScale(0);
+  });
+  speedBtns[1].addEventListener("click", (e) => {
+    (e.currentTarget as HTMLButtonElement).blur();
+    setTimeScale(1);
+  });
+  speedBtns[2].addEventListener("click", (e) => {
+    (e.currentTarget as HTMLButtonElement).blur();
+    setTimeScale(2);
+  });
 
   function updateTimeUI() {
     const phase = dayCycle.getCurrentPhase();
@@ -658,15 +663,27 @@ async function init() {
   // --- CONTROLS ---
   panBtn.addEventListener("click", () => setMode("pan"));
   connectBtn.addEventListener("click", () => setMode("connect"));
-  window.addEventListener("keydown", (e) => {
-    if (
-      e.target instanceof HTMLInputElement ||
-      e.target instanceof HTMLTextAreaElement
-    )
-      return;
-    if (e.code === "Digit1" || e.key === "1") setMode("pan");
-    if (e.code === "Digit2" || e.key === "2") setMode("connect");
-  });
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement
+      )
+        return;
+
+      if (e.code === "Digit1" || e.key === "1") setMode("pan");
+      if (e.code === "Digit2" || e.key === "2") setMode("connect");
+      if (e.code === "Space") {
+        e.preventDefault();
+        if (document.activeElement instanceof HTMLElement) {
+          document.activeElement.blur();
+        }
+        setTimeScale(timeScale === 0 ? 1 : 0);
+      }
+    },
+    true,
+  );
 
   const controls = installCameraControls(
     app,
@@ -677,6 +694,20 @@ async function init() {
       const fromNode = scene.nodes.get(fromId);
       const toNode = scene.nodes.get(toId);
       if (!fromNode || !toNode) return;
+
+      const dist = Math.hypot(
+        toNode.data.x - fromNode.data.x,
+        toNode.data.y - fromNode.data.y,
+      );
+      if (dist > NODE.MAX_LINK_LENGTH) {
+        showWorldAlert(
+          `Слишком далеко (макс. ${NODE.MAX_LINK_LENGTH}px)!`,
+          toNode.data.x,
+          toNode.data.y,
+          "error",
+        );
+        return;
+      }
 
       const fromIsServer = fromNode.data instanceof ServerNode;
       const toIsServer = toNode.data instanceof ServerNode;

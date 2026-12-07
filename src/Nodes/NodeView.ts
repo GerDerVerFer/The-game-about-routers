@@ -33,7 +33,7 @@ export class NodeView extends Container {
     this.labelText = new Text({
       text: data.getDisplayLabel(),
       style: new TextStyle({
-        fontFamily: "Cascadia Mono",
+        fontFamily: ["Cascadia Mono", "Cascadia Code", "monospace"],
         fontSize: 12,
         fill: COLOR.NODE_TEXT,
       }),
