@@ -19,6 +19,16 @@ export interface DayPhase {
   threatBoost: number;
 }
 
+// Callbacks for reacting to day cycle events, such as phase changes, paydays, and random events
+export interface DayTickCallbacks {
+  onPhaseChange?: (phase: DayPhase) => void;
+  onDayChange?: (day: number) => void;
+  onPayday?: (day: number) => void;
+  onFirmwareUpdate?: () => void;
+  onEventStart?: (label: string) => void;
+  onEventEnd?: () => void;
+}
+
 export type DayEventId =
   "payday" | "traffic_surge" | "night_raid" | "firmware_update";
 
@@ -163,6 +173,7 @@ export class DayCycleManager {
     if (this.minutes >= 24 * 60) {
       this.minutes -= 24 * 60;
       this.day += 1;
+      callbacks.onDayChange?.(this.day);
     }
 
     // Day phase change detection

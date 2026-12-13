@@ -1,5 +1,5 @@
 import { Container, Graphics, Text, TextStyle } from "pixi.js";
-import { createLink, type Link } from "./Types";
+import { createLink, type Link, type NodeTypes } from "./Types";
 import type { NodeLayer } from "./NodeLayer";
 import { COLOR, NODE } from "../Config";
 
@@ -221,6 +221,41 @@ export class LinkLayer {
     startNodeId: string,
   ): string[] | null {
     return this.findBestPathDijkstra(startNodeId, (id) => id === targetNodeId);
+  }
+
+  findOptimalExternalPath(
+    startNodeId: string,
+  ): { path: string[]; targetId: string } | null {
+    const path = this.findBestPathDijkstra(startNodeId, (id) => {
+      const node = this.nodeLayer.get(id);
+      return (
+        !!node && node.data.type === "external" && node.data.status === "active"
+      );
+    });
+    if (!path) return null;
+    return { path, targetId: path[path.length - 1] };
+  }
+
+  findRandomTargetPath(
+    startNodeId: string,
+    targetTypes: NodeTypes[],
+  ): { path: string[]; targetId: string } | null {
+    const candidates = this.nodeLayer
+      .getAll()
+      .filter(
+        (n) =>
+          n.data.id !== startNodeId &&
+          n.data.status === "active" &&
+          targetTypes.includes(n.data.type),
+      );
+    if (candidates.length === 0) return null;
+
+    const shuffled = [...candidates].sort(() => Math.random() - 0.5);
+    for (const candidate of shuffled) {
+      const path = this.findLeastLoadedPath(candidate.data.id, startNodeId);
+      if (path) return { path, targetId: candidate.data.id };
+    }
+    return null;
   }
 
   findPathTo(targetNodeId: string, startNodeId: string): string[] | null {

@@ -214,9 +214,23 @@ export abstract class BaseNode {
 // Specific node types with their unique behaviors
 // Client node generates data packets
 export class ClientNode extends BaseNode {
+  activeTimeMS: number = 0;
+  hasConnectedOnce: boolean = false;
+
   constructor(x: number, y: number) {
     super("client", x, y);
     this.spawnInterval = 1800;
+  }
+
+  public tick(deltaMS: number) {
+    super.tick(deltaMS);
+    if (this.status === "active") {
+      this.activeTimeMS += deltaMS;
+    }
+  }
+
+  public canPenalizeNoRoute(): boolean {
+    return this.hasConnectedOnce || this.activeTimeMS >= 8000;
   }
 
   public getGeneratedPacketDetails(): GeneratedPacketDetails | null {

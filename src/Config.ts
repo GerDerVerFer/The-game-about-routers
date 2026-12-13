@@ -106,12 +106,32 @@ export const ECONOMY = {
     ids: 1200.0,
   } as Record<string, number>,
   UPKEEP_PER_NODE: 5,
-  INCOME_PER_CLIENT: 25,
-  INCOME_PER_EXTERNAL: 15,
+  INCOME_PER_CLIENT: 10, // Client Server
+  INCOME_CLIENT_EXTERNAL: 15, // Internet client
+  INCOME_PER_EXTERNAL: 25,
   BANKRUPCY_TIME: 60, // seconds
   REFUND_USED: 0.5,
   ENCRYPTED_INCOME_MULT: 2.5,
   REFUND_UNUSED: 1.0,
+} as const;
+
+// ============================================================================
+// REPUTATION CONSTANTS
+export const REPUTATION = {
+  START: 75,
+  MIN: 0,
+  MAX: 100,
+  HIGH_THRESHOLD: 80,
+  LOW_THRESHOLD: 40,
+  HIGH_INCOME_MULT: 1.25,
+  LOW_INCOME_MULT: 0.75,
+  PENALTY_HACK: 10,
+  PENALTY_FALSE_POSITIVE: 3,
+  PENALTY_PACKET_DROP: 0.5,
+  PENALTY_NO_ROUTE: 1,
+  GAIN_PER_BLOCKED_VIRUS: 0.5,
+  GAIN_CLEAN_DAY: 5,
+  DELIVERY_STREAK_FOR_GAIN: 10,
 } as const;
 
 // ============================================================================
