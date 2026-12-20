@@ -302,6 +302,36 @@ export function installCameraControls(
         canvas.style.cursor = "grabbing";
       }
     }
+    if (getMode() === "delete") {
+      if (clickedNode) {
+        if (clickedNode.data instanceof ExternalNode) {
+          onAlert(
+            "Интернет нельзя удалить, это внешняя среда!",
+            e.clientX,
+            e.clientY,
+            "error",
+          );
+          return;
+        }
+        if (selectedNode === clickedNode) {
+          selectedNode = null;
+          onSelectNode(null);
+        }
+        if (firstSelectedNodeId === clickedNode.data.id) {
+          firstSelectedNodeId = null;
+        }
+        onDeleteNode(clickedNode.data.id, e.clientX, e.clientY);
+        scene.links.removeByNode(clickedNode.data.id);
+        scene.nodes.remove(clickedNode.data.id);
+        return;
+      }
+
+      const clickedLinkId = scene.links.hitTest(worldPos.x, worldPos.y);
+      if (clickedLinkId) {
+        scene.links.remove(clickedLinkId);
+      }
+      return;
+    }
   };
 
   const onMove = (e: PointerEvent) => {

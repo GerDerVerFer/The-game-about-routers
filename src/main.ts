@@ -42,13 +42,40 @@ async function init() {
       alpha: GRID.DOT_ALPHA,
     },
   );
+  const deleteNodeById = (nodeId: string) => {
+    const nodeView = scene.nodes.get(nodeId);
+    if (!nodeView) return;
+
+    if (nodeView.data instanceof ExternalNode) {
+      alerts.showWorldAlert(
+        "Интернет нельзя удалить, это внешняя среда!",
+        nodeView.data.x,
+        nodeView.data.y,
+        "error",
+      );
+      return;
+    }
+
+    const screenPos = scene.camera.worldToScreen(
+      nodeView.data.x,
+      nodeView.data.y,
+      app.screen.width,
+      app.screen.height,
+    );
+    sim.refundNode(nodeId, screenPos.x, screenPos.y);
+    controls.clearSelection();
+    inspector.update(null);
+    scene.links.removeByNode(nodeId);
+    scene.nodes.remove(nodeId);
+  };
 
   const alerts = new AlertsManager(app, scene);
   const hud = new HUD(app);
-  const inspector = new InspectorPanel(scene, alerts);
+  const inspector = new InspectorPanel(scene, alerts, deleteNodeById);
   const dayCycle = new DayCycleManager();
   const sim = new GameSimulation(app, scene, alerts, hud);
   const contracts = new ContractManager();
+  
   const refreshContractHUD = () => {
     hud.updateContractWidget(contracts, contracts.evaluate(sim, scene));
   };
@@ -146,8 +173,14 @@ async function init() {
       )
         return;
 
-      if (e.code === "Digit1" || e.key === "1") hud.setMode("pan");
+if (e.code === "Digit1" || e.key === "1") hud.setMode("pan");
       if (e.code === "Digit2" || e.key === "2") hud.setMode("connect");
+      if (e.code === "Digit3" || e.key === "3") hud.setMode("delete");
+      // ...
+      if (e.code === "Delete" || e.code === "Backspace") {
+        const selectedId = inspector.getSelectedId();
+        if (selectedId) deleteNodeById(selectedId);
+      }
       if (e.code === "Space") {
         e.preventDefault();
         if (document.activeElement instanceof HTMLElement) {

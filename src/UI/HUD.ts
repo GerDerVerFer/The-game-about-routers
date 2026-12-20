@@ -9,7 +9,7 @@ import {
 import { type CanvasRenderer } from "../Modules/Canvas";
 import { GameSimulation } from "../Modules/Simulation";
 
-export type ToolMode = "pan" | "connect";
+export type ToolMode = "pan" | "connect" | "delete";
 
 export class HUD {
   private currentMode: ToolMode = "pan";
@@ -48,6 +48,7 @@ export class HUD {
 
   private readonly panBtn = document.getElementById("mode-pan")!;
   private readonly connectBtn = document.getElementById("mode-connect")!;
+  private readonly deleteBtn = document.getElementById("mode-delete")!;
   private readonly speedBtns = [
     document.getElementById("speed-0")!,
     document.getElementById("speed-1")!,
@@ -60,11 +61,12 @@ export class HUD {
   constructor(private app: Application) {
     this.panBtn.addEventListener("click", () => this.setMode("pan"));
     this.connectBtn.addEventListener("click", () => this.setMode("connect"));
-
+    this.deleteBtn.addEventListener("click", () => this.setMode("delete"));
     this.speedBtns[0].addEventListener("click", (e) => {
       (e.currentTarget as HTMLButtonElement).blur();
       this.setTimeScale(0);
     });
+
     this.speedBtns[1].addEventListener("click", (e) => {
       (e.currentTarget as HTMLButtonElement).blur();
       this.setTimeScale(1);
@@ -93,9 +95,10 @@ export class HUD {
     this.currentMode = mode;
     this.panBtn.classList.toggle("active", mode === "pan");
     this.connectBtn.classList.toggle("active", mode === "connect");
+    this.deleteBtn.classList.toggle("active", mode === "delete");
     this.app.canvas.style.cursor = mode === "pan" ? "grab" : "crosshair";
 
-    if (mode === "pan") {
+    if (mode !== "connect") {
       this.onExitConnectMode?.();
     }
   }
