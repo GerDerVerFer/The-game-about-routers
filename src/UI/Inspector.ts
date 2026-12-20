@@ -24,9 +24,10 @@ export class InspectorPanel {
     return this.currentId;
   }
 
-  constructor(
+constructor(
     private scene: CanvasRenderer,
     private alerts: AlertsManager,
+    private onDeleteSelected?: (nodeId: string) => void,
   ) {}
 
   public refresh(): void {
@@ -136,6 +137,11 @@ export class InspectorPanel {
     const portsColor =
       portsUsed >= nodeView.data.maxPorts ? "#f59e0b" : "#94a3b8";
 
+    const deleteBtnHtml =
+      nodeView.data.type !== "external"
+        ? `<button id="btn-delete-node" style="background: #7f1d1d; color: #fecaca; border: 1px solid #991b1b; padding: 8px; width: 100%; border-radius: 4px; font-weight: bold; cursor: pointer; margin-top: 10px;">Удалить устройство [Del]</button>`
+        : "";
+
     this.contentEl.innerHTML = `
       <p><strong>ID:</strong> ${nodeView.data.id}</p>
       <p><strong>Тип:</strong> ${nodeView.data.type.toUpperCase()}</p>
@@ -143,7 +149,9 @@ export class InspectorPanel {
       <p><strong>Координаты:</strong> X: ${Math.round(nodeView.data.x)}, Y: ${Math.round(nodeView.data.y)}</p>
       <hr style="border-color: #2a2f3a; margin: 12px 0;" />
       ${statusHtml}
+      ${deleteBtnHtml}
     `;
+    
 
     this.bindButtons(nodeId);
   }
@@ -320,7 +328,13 @@ export class InspectorPanel {
   private bindButtons(nodeId: string): void {
     const nodeView = this.scene.nodes.get(nodeId);
     if (!nodeView) return;
-
+    if (nodeView.data.type !== "external") {
+      document
+        .getElementById("btn-delete-node")
+        ?.addEventListener("click", () => {
+          this.onDeleteSelected?.(nodeId);
+        });
+    }
     const canConfigure =
       nodeView.data.status === "awaiting_config" ||
       nodeView.data.status === "active" ||
