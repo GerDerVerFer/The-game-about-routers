@@ -7,16 +7,34 @@ import {
   FirewallNode,
   IDSNode,
   RouterNode,
+  SwitchNode,
 } from "../Nodes/Types";
 import type { AlertsManager } from "../UI/Alerts";
 import type { HUD } from "../UI/HUD";
 import type { CanvasRenderer } from "./Canvas";
+import type { ContractModifiers } from "./Contracts";
 import type { DayCycleManager } from "./Daycycle";
+
+export interface NetworkStats {
+  delivered: number;
+  dropped: number;
+  encryptedDelivered: number;
+  hacks: number;
+  blockedViruses: number;
+}
 
 export class GameSimulation {
   public budget: number = ECONOMY.START_BUDGET;
   public reputation: number = REPUTATION.START;
   public isGameOver = false;
+
+  public stats: NetworkStats = {
+    delivered: 0,
+    dropped: 0,
+    encryptedDelivered: 0,
+    hacks: 0,
+    blockedViruses: 0,
+  };
 
   private currentIncome = 0;
   private currentUpkeep = 0;
@@ -35,6 +53,30 @@ export class GameSimulation {
     this.bindPacketCallbacks();
     this.syncFinanceUI();
     this.hud.updateReputation(this.reputation);
+  }
+
+  public resetStats(): void {
+    this.stats = {
+      delivered: 0,
+      dropped: 0,
+      encryptedDelivered: 0,
+      hacks: 0,
+      blockedViruses: 0,
+    };
+  }
+
+  public getPacketLossPercent(): number {
+    const total = this.stats.delivered + this.stats.dropped;
+    if (total === 0) return 0;
+    return (this.stats.dropped / total) * 100;
+  }
+
+  public applyContractOutcome(budgetDelta: number, repDelta: number): void {
+    this.budget += budgetDelta;
+    this.syncFinanceUI();
+    if (repDelta !== 0) {
+      this.changeReputation(repDelta);
+    }
   }
 
   private triggerGameOver(title: string, subtitle: string): void {
@@ -160,6 +202,9 @@ export class GameSimulation {
         this.budget += income;
         this.actualIncomeAccumulator += income;
 
+        this.stats.delivered += 1;
+        if (packet.isEncrypted) this.stats.encryptedDelivered += 1;
+
         this.deliveryStreak++;
         if (this.deliveryStreak >= REPUTATION.DELIVERY_STREAK_FOR_GAIN) {
           this.deliveryStreak = 0;
@@ -167,6 +212,7 @@ export class GameSimulation {
         }
       } else if (packet.type === "malicious") {
         this.hadHackToday = true;
+        this.stats.hacks += 1;
         this.budget -= ECONOMY.PENALTY;
         this.changeReputation(-REPUTATION.PENALTY_HACK);
 
@@ -202,6 +248,7 @@ export class GameSimulation {
 
       if (blocker.data.currentLoad >= blocker.data.maxCapacity) {
         if (packet.type === "data") {
+          this.stats.dropped += 1;
           this.changeReputation(-REPUTATION.PENALTY_PACKET_DROP);
         }
         if (Math.random() < 0.2) {
@@ -217,6 +264,7 @@ export class GameSimulation {
 
       if (blocker.data instanceof FirewallNode) {
         if (packet.type === "malicious") {
+          this.stats.blockedViruses += 1;
           this.changeReputation(REPUTATION.GAIN_PER_BLOCKED_VIRUS);
           this.alerts.showWorldAlert(
             "Вирус заблокирован!",
@@ -225,6 +273,7 @@ export class GameSimulation {
             "success",
           );
         } else {
+          this.stats.dropped += 1;
           this.changeReputation(-REPUTATION.PENALTY_PACKET_DROP);
           this.alerts.showWorldAlert(
             "Трафик заблокирован фаерволом",
@@ -235,6 +284,7 @@ export class GameSimulation {
         }
       } else if (blocker.data instanceof IDSNode) {
         if (packet.wasFalsePositive) {
+          this.stats.dropped += 1;
           this.changeReputation(-REPUTATION.PENALTY_FALSE_POSITIVE);
           this.alerts.showWorldAlert(
             `Ложное срабатывание IPS! -${REPUTATION.PENALTY_FALSE_POSITIVE}% реп.`,
@@ -243,6 +293,7 @@ export class GameSimulation {
             "warning",
           );
         } else if (packet.type === "malicious") {
+          this.stats.blockedViruses += 1;
           this.changeReputation(REPUTATION.GAIN_PER_BLOCKED_VIRUS);
           this.alerts.showWorldAlert(
             "IPS заблокировал угрозу!",
@@ -252,19 +303,27 @@ export class GameSimulation {
           );
         }
       } else if (packet.type === "data") {
+        this.stats.dropped += 1;
         this.changeReputation(-REPUTATION.PENALTY_PACKET_DROP);
       }
     };
   }
 
-  public spawnTraffic(scaledDeltaMS: number, dayCycle: DayCycleManager): void {
+  public spawnTraffic(
+    scaledDeltaMS: number,
+    dayCycle: DayCycleManager,
+    contractMods?: ContractModifiers,
+  ): void {
     const activeNodes = this.scene.nodes
       .getAll()
       .filter((node) => node.data.status === "active");
 
-    const clientRate = dayCycle.getClientRateMult();
-    const externalRate = dayCycle.getExternalRateMult();
-    const threatBoost = dayCycle.getThreatBoost();
+    const clientRate =
+      dayCycle.getClientRateMult() * (contractMods?.clientRateMult ?? 1);
+    const externalRate =
+      dayCycle.getExternalRateMult() * (contractMods?.externalRateMult ?? 1);
+    const threatBoost =
+      dayCycle.getThreatBoost() * (contractMods?.threatBoost ?? 1);
 
     for (const node of activeNodes) {
       const rateMult =
@@ -293,6 +352,7 @@ export class GameSimulation {
             );
           }
         } else if (node.data.canPenalizeNoRoute()) {
+          this.stats.dropped += 1;
           this.changeReputation(-REPUTATION.PENALTY_NO_ROUTE);
           const msg = wantsExternal
             ? this.alerts.getRandomNoInternetMessage()
@@ -400,6 +460,7 @@ export class GameSimulation {
         (n) =>
           n.data.status === "active" &&
           (n.data instanceof RouterNode ||
+            n.data instanceof SwitchNode ||
             n.data instanceof FirewallNode ||
             n.data instanceof CryptoNode ||
             n.data instanceof IDSNode),

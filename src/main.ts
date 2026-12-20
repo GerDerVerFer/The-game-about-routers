@@ -14,6 +14,7 @@ import {
 import { AlertsManager } from "./UI/Alerts";
 import { HUD, type ToolMode } from "./UI/HUD";
 import { InspectorPanel } from "./UI/Inspector";
+import { ContractManager } from "./Modules/Contracts";
 
 export type { ToolMode };
 
@@ -47,6 +48,11 @@ async function init() {
   const inspector = new InspectorPanel(scene, alerts);
   const dayCycle = new DayCycleManager();
   const sim = new GameSimulation(app, scene, alerts, hud);
+  const contracts = new ContractManager();
+  const refreshContractHUD = () => {
+    hud.updateContractWidget(contracts, contracts.evaluate(sim, scene));
+  };
+  hud.bindContractsUI(contracts, sim, scene, refreshContractHUD);
 
   // INTERNET
   const internetNode = scene.nodes.add(
@@ -95,6 +101,28 @@ async function init() {
           toNode.data.y,
           "error",
         );
+        const fromPortsUsed = scene.links.getNeighborCount(fromId);
+        if (fromPortsUsed >= fromNode.data.maxPorts) {
+          alerts.showWorldAlert(
+            `На ${fromNode.data.getDisplayLabel()} нет портов (${fromPortsUsed}/${fromNode.data.maxPorts})!`,
+            fromNode.data.x,
+            fromNode.data.y,
+            "error",
+          );
+          return;
+        }
+
+        const toPortsUsed = scene.links.getNeighborCount(toId);
+        if (toPortsUsed >= toNode.data.maxPorts) {
+          alerts.showWorldAlert(
+            `На ${toNode.data.getDisplayLabel()} нет портов (${toPortsUsed}/${toNode.data.maxPorts})!`,
+            toNode.data.x,
+            toNode.data.y,
+            "error",
+          );
+          return;
+        }
+
         return;
       }
 
@@ -132,6 +160,10 @@ async function init() {
       }
       if (e.code === "KeyR") {
         inspector.triggerManualReboot();
+      }
+      if (e.code === "Escape" && hud.isContractsModalOpen()) {
+        hud.closeContractsModal();
+        return;
       }
       if (e.code === "Delete" || e.code === "Backspace") {
         const selectedId = inspector.getSelectedId();
@@ -227,14 +259,37 @@ async function init() {
       );
     });
 
-    sim.spawnTraffic(scaledDelta, dayCycle);
+    sim.spawnTraffic(scaledDelta, dayCycle, contracts.getModifiers());
     scene.packets.tick(scaledDelta);
     inspector.refresh();
     sim.tickFinance(scaledDelta);
+
+    const contractRes = contracts.tick(scaledDelta, sim, scene);
+    refreshContractHUD();
+
+    if (contractRes.event === "completed" && contractRes.contract) {
+      hud.showBannerNotice(
+        `Контракт «${contractRes.contract.title}» выполнен! +$${contractRes.contract.rewardBudget}`,
+        4500,
+      );
+      if (contractRes.isVictory) {
+        const prevScale = hud.getTimeScale();
+        hud.setTimeScale(0);
+        hud.showVictory(dayCycle.day, sim.budget, sim.reputation, () => {
+          hud.setTimeScale(prevScale || 1);
+        });
+      }
+    } else if (contractRes.event === "failed" && contractRes.contract) {
+      hud.showBannerNotice(
+        `Контракт «${contractRes.contract.title}» сорван (${contractRes.failReason})! -$${contractRes.contract.failPenaltyBudget}`,
+        4500,
+      );
+    }
   });
 
   inspector.update(null);
   hud.updateTime(dayCycle);
+  refreshContractHUD();
   scene.redraw();
 }
 

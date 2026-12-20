@@ -9,15 +9,16 @@
 </head>
 
 <body>
-  <!-- Верхняя панель (Финансы и Репутация) -->
+  <!-- Верхняя панель (Финансы, Репутация и Контракты) -->
   <div id="top-bar">
     <div class="stat">Бюджет: <span id="ui-budget" style="color: #4ade80;">$0</span></div>
     <div class="stat">Доход: <span id="ui-income" style="color: #4ade80;">+$0/с</span></div>
     <div class="stat">Расход: <span id="ui-upkeep" style="color: #f87171;">-$0/с</span></div>
     <div class="stat">Репутация: <span id="ui-reputation" style="color: #4ade80;">75%</span></div>
+    <button id="btn-contracts">Контракты</button>
   </div>
 
-  <!-- Виджет времени, скорости и событий -->
+  <!-- Виджет времени, скорости, событий и активного контракта -->
   <div id="hud-center-top">
     <div id="time-widget">
       <div class="time-info">
@@ -35,12 +36,21 @@
       <span class="event-dot"></span>
       <span id="ui-event-text"></span>
     </div>
+
+    <div id="contract-widget" class="hidden">
+      <div class="contract-header">
+        <span id="ui-contract-title"></span>
+        <span id="ui-contract-timer"></span>
+      </div>
+      <div id="ui-contract-sla" class="contract-sla"></div>
+    </div>
   </div>
 
   <!-- Левая панель (Каталог) -->
   <div id="catalog">
     <h3>Оборудование</h3>
     <button data-add="router"><span>Роутер</span><span class="node-cost"></span></button>
+    <button data-add="switch"><span>Коммутатор</span><span class="node-cost"></span></button>
     <button data-add="firewall"><span>Фаервол</span><span class="node-cost"></span></button>
     <button data-add="server"><span>Сервер</span><span class="node-cost"></span></button>
     <button data-add="client"><span>Клиент</span><span class="node-cost"></span></button>
@@ -60,6 +70,20 @@
   <div id="bottom-bar">
     <button id="mode-pan" class="active">Pan</button>
     <button id="mode-connect">Connection</button>
+  </div>
+
+  <!-- Модальное окно контрактов -->
+  <div id="contracts-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>Контракты и SLA</h2>
+        <button id="btn-close-contracts" class="modal-close">×</button>
+      </div>
+      <p class="modal-subtitle">
+        Выберите один активный контракт. Для сложных заказов требуется высокая репутация.
+      </p>
+      <div id="contracts-list"></div>
+    </div>
   </div>
 
   <script type="module" src="/src/main.ts"></script>

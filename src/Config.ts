@@ -16,17 +16,6 @@ export const CAMERA = {
 } as const;
 
 // ============================================================================
-// Installation TIME CONSTANTS
-export const INSTALL_TIME: Record<string, number> = {
-  router: 5000,
-  firewall: 7000,
-  server: 10000,
-  client: 3000,
-  crypto: 8000,
-  ids: 6000,
-} as const;
-
-// ============================================================================
 // VISUAL CONSTANTS
 export const COLOR = {
   // World
@@ -93,6 +82,27 @@ export const NODE = {
   MAX_LINK_LENGTH: 480,
 } as const;
 
+export const INSTALL_TIME: Record<string, number> = {
+  router: 5000,
+  switch: 4000,
+  firewall: 7000,
+  server: 10000,
+  client: 3000,
+  crypto: 8000,
+  ids: 6000,
+} as const;
+
+export const PORTS: Record<string, number> = {
+  router: 4,
+  switch: 8,
+  firewall: 3,
+  server: 2,
+  client: 1,
+  crypto: 3,
+  ids: 3,
+  external: 3,
+} as const;
+
 // ============================================================================
 // ECONOMIC CONSTANTS
 export const ECONOMY = {
@@ -101,6 +111,7 @@ export const ECONOMY = {
   PENALTY: 300,
   COST: {
     router: 500.0,
+    switch: 200.0,
     firewall: 800.0,
     server: 2000.0,
     client: 100.0,

@@ -6,6 +6,7 @@ import {
   IDSNode,
   RouterNode,
   ServerNode,
+  SwitchNode,
   type Link,
   type NodeTypes,
 } from "./Types";
@@ -68,7 +69,17 @@ export class LinkLayer {
     }
     if (changed) this.redraw();
   }
+  hasLink(fromId: string, toId: string): boolean {
+    return Array.from(this.links.values()).some(
+      (l) =>
+        (l.fromId === fromId && l.toId === toId) ||
+        (l.fromId === toId && l.toId === fromId),
+    );
+  }
 
+  getNeighborCount(nodeId: string): number {
+    return this.getNeighbors(nodeId).length;
+  }
   exceedsMaxLength(
     nodeId: string,
     x: number,
@@ -213,7 +224,8 @@ export class LinkLayer {
             nextNode.data instanceof FirewallNode;
           const baseCost = isSecurityNode
             ? 1
-            : nextNode.data instanceof RouterNode
+            : nextNode.data instanceof RouterNode ||
+                nextNode.data instanceof SwitchNode
               ? 6
               : 20;
           stepCost = baseCost + loadRatio * 10 + overloadPenalty;
