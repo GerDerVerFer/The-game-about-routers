@@ -14,6 +14,8 @@ export const NODE_LABELS: Record<NodeTypes, string> = {
 
 export type NodeStatus =
   "active" | "installing" | "awaiting_config" | "disabled" | "rebooting";
+export type RouterMode = "balanced" | "shortest" | "secure";
+export type ServerRole = "universal" | "internal" | "public";
 
 export interface GeneratedPacketDetails {
   type: "data" | "malicious";
@@ -31,6 +33,7 @@ export interface Packet {
   targetId: string;
   isResponse: boolean;
   isEncrypted: boolean;
+  isExternal?: boolean;
   isStealth?: boolean;
   wasFalsePositive?: boolean;
 }
@@ -70,6 +73,7 @@ export function createPacket(
     currentSegment: 0,
     sourceId,
     isEncrypted: false,
+    isExternal: false,
     targetId,
     isResponse,
     isStealth: false,
@@ -78,6 +82,20 @@ export function createPacket(
 
 // Factory functions to create nodes and links with unique IDs
 let nodeIdCounter = 1;
+
+// Firewall types and rules
+export type FirewallCondition =
+  "malicious" | "external" | "encrypted" | "unencrypted" | "any";
+export type FirewallAction = "block" | "allow";
+export type FirewallOverloadPolicy = "fail_closed" | "fail_open";
+
+export interface FirewallRule {
+  id: string;
+  condition: FirewallCondition;
+  action: FirewallAction;
+}
+
+let fwRuleIdCounter = 1;
 
 // Base class for all nodes
 export abstract class BaseNode {
@@ -139,6 +157,12 @@ export abstract class BaseNode {
     return 1;
   }
 
+  protected onRebootComplete(): void {
+    this.status = "active";
+    this.currentLoad = this.getMinLoad();
+    this.overloadAccumulator = 0;
+  }
+
   public triggerReboot(duration: number = this.rebootDuration): void {
     this.status = "rebooting";
     this.rebootTimer = duration;
@@ -176,9 +200,7 @@ export abstract class BaseNode {
     if (this.status === "rebooting") {
       this.rebootTimer -= deltaMS;
       if (this.rebootTimer <= 0) {
-        this.status = "active"; // Rebooted!
-        this.currentLoad = this.getMinLoad();
-        this.overloadAccumulator = 0;
+        this.onRebootComplete();
       }
       return; // Cant heat or cool
     }
@@ -239,11 +261,31 @@ export class ClientNode extends BaseNode {
 }
 
 // Server node, can respond to packets and always allows packets to pass
+// Server node, can respond to packets and filter traffic by network role
 export class ServerNode extends BaseNode {
+  role: ServerRole = "universal";
+
   constructor(x: number, y: number) {
     super("server", x, y);
     this.maxCapacity = 14;
     this.maxOverloadTime = 7000;
+  }
+
+  public getDisplayLabel(): string {
+    if (this.role === "internal") return "Сервер [INT]";
+    if (this.role === "public") return "Сервер [WEB]";
+    return "Сервер";
+  }
+
+  public setRole(role: ServerRole): void {
+    this.role = role;
+    this.maxCapacity = role === "universal" ? 14 : 18;
+  }
+
+  public acceptsFrom(sourceType: NodeTypes): boolean {
+    if (this.role === "internal") return sourceType === "client";
+    if (this.role === "public") return sourceType === "external";
+    return true;
   }
 }
 
@@ -261,11 +303,20 @@ export class CryptoNode extends BaseNode {
 }
 
 // Router node has a maximum capacity for packets and dropspackets if overloaded
+// Router node routes packets according to its routing mode
 export class RouterNode extends BaseNode {
+  routingMode: RouterMode = "balanced";
+
   constructor(x: number, y: number) {
     super("router", x, y);
     this.maxCapacity = 28;
     this.maxOverloadTime = 6000;
+  }
+
+  public getDisplayLabel(): string {
+    if (this.routingMode === "shortest") return "Роутер [MIN]";
+    if (this.routingMode === "secure") return "Роутер [SEC]";
+    return "Роутер";
   }
 
   public getPacketLoadCost(packet: Packet): number {
@@ -295,35 +346,143 @@ export class ExternalNode extends BaseNode {
 }
 
 // Firewall node blocks malicious packets if the blockMalicious property is true
+// Firewall node filters packets top-down using ordered policy rules
 export class FirewallNode extends BaseNode {
-  blockMalicious: boolean = true;
+  rules: FirewallRule[] = [
+    { id: `r${fwRuleIdCounter++}`, condition: "malicious", action: "block" },
+  ];
+  overloadPolicy: FirewallOverloadPolicy = "fail_closed";
+  readonly maxRules = 4;
 
   constructor(x: number, y: number) {
     super("firewall", x, y);
-    this.maxCapacity = 10;
+    this.maxCapacity = 12;
     this.maxOverloadTime = 6000;
   }
+
+  public getMinLoad(): number {
+    return Math.min(this.maxRules, this.rules.length);
+  }
+
   public getPacketLoadCost(packet: Packet): number {
+    // Stateful-фильтрация: ответные пакеты не требуют повторной инспекции
     return packet.isResponse ? 0 : 1;
   }
 
-  public canPassPacket(packet: Packet): boolean {
-    if (!super.canPassPacket(packet)) return false;
-    if (
-      packet.type === "malicious" &&
-      !packet.isStealth &&
-      this.blockMalicious
-    ) {
-      return false;
+  public addRule(): void {
+    if (this.rules.length >= this.maxRules) return;
+    const used = new Set(this.rules.map((r) => r.condition));
+    const fallbackOrder: FirewallCondition[] = [
+      "external",
+      "unencrypted",
+      "encrypted",
+      "malicious",
+      "any",
+    ];
+    const nextCondition = fallbackOrder.find((c) => !used.has(c)) ?? "external";
+
+    this.rules.push({
+      id: `r${fwRuleIdCounter++}`,
+      condition: nextCondition,
+      action: nextCondition === "encrypted" ? "allow" : "block",
+    });
+  }
+
+  public removeRule(index: number): void {
+    if (index < 0 || index >= this.rules.length) return;
+    this.rules.splice(index, 1);
+  }
+
+  public moveRule(index: number, dir: -1 | 1): void {
+    const target = index + dir;
+    if (target < 0 || target >= this.rules.length) return;
+    const [rule] = this.rules.splice(index, 1);
+    this.rules.splice(target, 0, rule);
+  }
+
+  public getRuleConflicts(): string[] {
+    const warnings: string[] = [];
+
+    for (let i = 0; i < this.rules.length; i++) {
+      const curr = this.rules[i];
+      for (let j = 0; j < i; j++) {
+        const prev = this.rules[j];
+
+        if (prev.condition === "any") {
+          warnings.push(
+            `Правило #${i + 1} перекрыто правилом #${j + 1} («Любой»).`,
+          );
+          break;
+        }
+        if (prev.condition === curr.condition) {
+          warnings.push(
+            `Правило #${i + 1} дублирует условие правила #${j + 1}.`,
+          );
+          break;
+        }
+        if (
+          prev.action === "allow" &&
+          curr.condition === "malicious" &&
+          curr.action === "block" &&
+          (prev.condition === "external" || prev.condition === "unencrypted")
+        ) {
+          const condName =
+            prev.condition === "external" ? "Внешний" : "Без шифра";
+          warnings.push(
+            `#${j + 1} («${condName} → Пропустить») пропустит вирусы мимо #${i + 1}!`,
+          );
+        }
+      }
     }
+
+    return warnings;
+  }
+
+  private matchesCondition(
+    condition: FirewallCondition,
+    packet: Packet,
+  ): boolean {
+    switch (condition) {
+      case "malicious":
+        return packet.type === "malicious" && !packet.isStealth;
+      case "external":
+        return !!packet.isExternal;
+      case "encrypted":
+        return packet.isEncrypted;
+      case "unencrypted":
+        return !packet.isEncrypted;
+      case "any":
+        return true;
+    }
+  }
+
+  public canPassPacket(packet: Packet): boolean {
+    if (this.status !== "active") return false;
+
+    if (this.currentLoad >= this.maxCapacity) {
+      return this.overloadPolicy === "fail_open";
+    }
+
+    // Установленные ответы сервера проходят без повторной фильтрации
+    if (packet.isResponse) return true;
+
+    for (const rule of this.rules) {
+      if (this.matchesCondition(rule.condition, packet)) {
+        return rule.action === "allow";
+      }
+    }
+
     return true;
   }
 }
 
 // IDS IPS node detects malicious packets and can trigger alerts
 export class IDSNode extends BaseNode {
-  ipsMode: boolean = false; // false = IDS (детекция), true = IPS (автоблокировка)
-  falsePositiveChance: number = 0.05; // 5% шанс ложного срабатывания в IPS
+  ipsMode: boolean = false; // false = IDS , true = IPS
+  pendingIpsMode: boolean | null = null;
+  private applyPendingOnReboot: boolean = false;
+
+  falsePositiveChance: number = 0.05;
   detectedCount: number = 0;
   blockedCount: number = 0;
 
@@ -334,11 +493,15 @@ export class IDSNode extends BaseNode {
   }
 
   public getDisplayLabel(): string {
-    return this.ipsMode ? "IPS" : "IDS";
+    const base = this.ipsMode ? "IPS" : "IDS";
+    if (this.pendingIpsMode !== null) {
+      return `${base} -> ${this.pendingIpsMode ? "IPS" : "IDS"}`;
+    }
+    return base;
   }
 
   public getMinLoad(): number {
-    return this.ipsMode ? 4 : 0; // Фоновая нагрузка движка глубокой инспекции
+    return this.ipsMode ? 4 : 0;
   }
 
   public getPacketLoadCost(packet: Packet): number {
@@ -346,9 +509,31 @@ export class IDSNode extends BaseNode {
     return this.ipsMode ? 2 : 1;
   }
 
-  public toggleMode(): void {
-    this.ipsMode = !this.ipsMode;
+  public toggleMode(): boolean {
+    if (this.status === "awaiting_config" || this.status === "disabled") {
+      this.ipsMode = !this.ipsMode;
+      this.pendingIpsMode = null;
+      return false;
+    }
+
+    const targetMode = !this.ipsMode;
+    this.pendingIpsMode =
+      this.pendingIpsMode === targetMode ? null : targetMode;
+    return true;
+  }
+
+  public manualReboot(): void {
+    this.applyPendingOnReboot = true;
     this.triggerReboot();
+  }
+
+  protected onRebootComplete(): void {
+    if (this.applyPendingOnReboot && this.pendingIpsMode !== null) {
+      this.ipsMode = this.pendingIpsMode;
+      this.pendingIpsMode = null;
+    }
+    this.applyPendingOnReboot = false;
+    super.onRebootComplete();
   }
 
   public canPassPacket(packet: Packet): boolean {

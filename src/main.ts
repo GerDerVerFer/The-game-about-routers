@@ -5,11 +5,10 @@ import { installCameraControls } from "./Modules/Controls";
 import { DayCycleManager } from "./Modules/Daycycle";
 import { GameSimulation } from "./Modules/Simulation";
 import {
+  ClientNode,
+  ExternalNode,
   ServerNode,
-  RouterNode,
-  FirewallNode,
-  CryptoNode,
-  IDSNode,
+  type BaseNode,
   type NodeTypes,
 } from "./Nodes/Types";
 import { AlertsManager } from "./UI/Alerts";
@@ -84,23 +83,14 @@ async function init() {
         return;
       }
 
-      const fromIsServer = fromNode.data instanceof ServerNode;
-      const toIsServer = toNode.data instanceof ServerNode;
+      const isEndpoint = (node: BaseNode) =>
+        node instanceof ClientNode ||
+        node instanceof ServerNode ||
+        node instanceof ExternalNode;
 
-      const fromIsNetwork =
-        fromNode.data instanceof RouterNode ||
-        fromNode.data instanceof FirewallNode ||
-        fromNode.data instanceof CryptoNode ||
-        fromNode.data instanceof IDSNode;
-      const toIsNetwork =
-        toNode.data instanceof RouterNode ||
-        toNode.data instanceof FirewallNode ||
-        toNode.data instanceof CryptoNode ||
-        toNode.data instanceof IDSNode;
-
-      if ((fromIsServer && !toIsNetwork) || (toIsServer && !fromIsNetwork)) {
+      if (isEndpoint(fromNode.data) && isEndpoint(toNode.data)) {
         alerts.showWorldAlert(
-          "Сервер подключается только через Роутер/Фаервол/СКЗИ/IDS!",
+          "Клиенты, серверы и Интернет соединяются только через сетевое оборудование!",
           toNode.data.x,
           toNode.data.y,
           "error",
@@ -123,7 +113,8 @@ async function init() {
     (e) => {
       if (
         e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
       )
         return;
 
@@ -135,6 +126,40 @@ async function init() {
           document.activeElement.blur();
         }
         hud.setTimeScale(hud.getTimeScale() === 0 ? 1 : 0);
+      }
+      if (e.code === "KeyE") {
+        inspector.triggerActivateOrToggle();
+      }
+      if (e.code === "KeyR") {
+        inspector.triggerManualReboot();
+      }
+      if (e.code === "Delete" || e.code === "Backspace") {
+        const selectedId = inspector.getSelectedId();
+        if (!selectedId) return;
+        const nodeView = scene.nodes.get(selectedId);
+        if (!nodeView) return;
+
+        if (nodeView.data instanceof ExternalNode) {
+          alerts.showWorldAlert(
+            "Интернет нельзя удалить, это внешняя среда!",
+            nodeView.data.x,
+            nodeView.data.y,
+            "error",
+          );
+          return;
+        }
+
+        const screenPos = scene.camera.worldToScreen(
+          nodeView.data.x,
+          nodeView.data.y,
+          app.screen.width,
+          app.screen.height,
+        );
+        sim.refundNode(selectedId, screenPos.x, screenPos.y);
+        controls.clearSelection();
+        inspector.update(null);
+        scene.links.removeByNode(selectedId);
+        scene.nodes.remove(selectedId);
       }
     },
     true,

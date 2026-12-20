@@ -204,8 +204,26 @@ canvas {
   border-radius: 6px;
   font-size: 13px;
   cursor: pointer;
-  transition: background 0.15s, border-color 0.15s, transform 0.1s;
+  transition: background 0.15s, border-color 0.15s, transform 0.1s, opacity 0.15s;
   flex-shrink: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.node-cost {
+  font-size: 11px;
+  color: #4ade80;
+  font-weight: bold;
+}
+
+#catalog button.too-expensive {
+  opacity: 0.6;
+}
+
+#catalog button.too-expensive .node-cost {
+  color: #f87171;
 }
 
 #catalog button:hover {

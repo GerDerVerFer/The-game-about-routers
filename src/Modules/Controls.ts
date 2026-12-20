@@ -1,9 +1,17 @@
-import type { Application } from "pixi.js";
+import { Graphics, type Application, type Ticker } from "pixi.js";
 import type { CanvasRenderer } from "./Canvas";
 import type { ToolMode } from "../main";
-import { GRID, NODE } from "../Config";
+import { GRID, NODE, CAMERA } from "../Config";
 import type { NodeView } from "../Nodes/NodeView";
 import { ExternalNode } from "../Nodes/Types";
+
+interface DeleteHoldTarget {
+  kind: "node" | "link";
+  id: string;
+  screenX: number;
+  screenY: number;
+  elapsedMS: number;
+}
 
 export function installCameraControls(
   app: Application,
@@ -19,7 +27,11 @@ export function installCameraControls(
     screenY: number,
     type: "error" | "warning" | "success",
   ) => void,
-): { dispose: () => void; resetSelection: () => void } {
+): {
+  dispose: () => void;
+  resetSelection: () => void;
+  clearSelection: () => void;
+} {
   const canvas = app.canvas as HTMLCanvasElement;
   const camera = scene.camera;
 
@@ -36,6 +48,11 @@ export function installCameraControls(
   const activePointers = new Map<number, { x: number; y: number }>();
   let lastPinchDist: number | null = null;
 
+  // Hold-to-delete state
+  let deleteHold: DeleteHoldTarget | null = null;
+  const holdGraphics = new Graphics();
+  app.stage.addChild(holdGraphics);
+
   const GRID_SNAP = GRID.SPACING;
 
   // for connect mode, we need to remember the first selected node
@@ -49,6 +66,90 @@ export function installCameraControls(
     }
   };
 
+  const clearSelection = () => {
+    if (selectedNode) {
+      if (!selectedNode.destroyed) {
+        selectedNode.setSelected(false);
+      }
+      selectedNode = null;
+    }
+  };
+
+  const cancelDeleteHold = () => {
+    if (!deleteHold) return;
+    deleteHold = null;
+    holdGraphics.clear();
+  };
+
+  const executeDelete = (target: DeleteHoldTarget) => {
+    if (target.kind === "node") {
+      if (selectedNode?.data.id === target.id) {
+        selectedNode = null;
+        onSelectNode(null);
+      }
+      if (firstSelectedNodeId === target.id) {
+        firstSelectedNodeId = null;
+      }
+      onDeleteNode(target.id, target.screenX, target.screenY);
+      scene.links.removeByNode(target.id);
+      scene.nodes.remove(target.id);
+    } else {
+      scene.links.remove(target.id);
+    }
+  };
+
+  const onHoldTick = (ticker: Ticker) => {
+    if (!deleteHold) return;
+
+    deleteHold.elapsedMS += ticker.deltaMS;
+    const progress = Math.min(1, deleteHold.elapsedMS / CAMERA.DELETE_HOLD_MS);
+
+    let drawX = deleteHold.screenX;
+    let drawY = deleteHold.screenY;
+
+    if (deleteHold.kind === "node") {
+      const node = scene.nodes.get(deleteHold.id);
+      if (!node) {
+        cancelDeleteHold();
+        return;
+      }
+      const sp = camera.worldToScreen(
+        node.data.x,
+        node.data.y,
+        app.screen.width,
+        app.screen.height,
+      );
+      drawX = sp.x;
+      drawY = sp.y;
+    }
+
+    const radius = 20;
+    const startAngle = -Math.PI / 2;
+    const endAngle = startAngle + progress * Math.PI * 2;
+
+    holdGraphics.clear();
+    holdGraphics
+      .circle(drawX, drawY, radius)
+      .fill({ color: 0x171b24, alpha: 0.75 })
+      .stroke({ color: 0x475569, width: 2 });
+
+    holdGraphics
+      .moveTo(
+        drawX + Math.cos(startAngle) * radius,
+        drawY + Math.sin(startAngle) * radius,
+      )
+      .arc(drawX, drawY, radius, startAngle, endAngle)
+      .stroke({ color: 0xef4444, width: 4 });
+
+    if (progress >= 1) {
+      const target = deleteHold;
+      cancelDeleteHold();
+      executeDelete(target);
+    }
+  };
+
+  app.ticker.add(onHoldTick);
+
   const getPinchState = () => {
     const pts = Array.from(activePointers.values());
     const p1 = pts[0];
@@ -61,6 +162,52 @@ export function installCameraControls(
   };
 
   const onDown = (e: PointerEvent) => {
+    // ПКМ: начинаем удержание на удаление
+    if (e.pointerType === "mouse" && e.button === 2) {
+      const rect = canvas.getBoundingClientRect();
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+      const worldPos = camera.screenToWorld(
+        sx,
+        sy,
+        app.screen.width,
+        app.screen.height,
+      );
+
+      const clickedNode = scene.nodes.hitTest(worldPos.x, worldPos.y);
+      if (clickedNode) {
+        if (clickedNode.data instanceof ExternalNode) {
+          onAlert(
+            "Интернет нельзя удалить, это внешняя среда!",
+            e.clientX,
+            e.clientY,
+            "error",
+          );
+          return;
+        }
+        deleteHold = {
+          kind: "node",
+          id: clickedNode.data.id,
+          screenX: e.clientX,
+          screenY: e.clientY,
+          elapsedMS: 0,
+        };
+        return;
+      }
+
+      const clickedLinkId = scene.links.hitTest(worldPos.x, worldPos.y);
+      if (clickedLinkId) {
+        deleteHold = {
+          kind: "link",
+          id: clickedLinkId,
+          screenX: e.clientX,
+          screenY: e.clientY,
+          elapsedMS: 0,
+        };
+      }
+      return;
+    }
+
     if (e.pointerType === "mouse" && e.button !== 0) return;
 
     activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -129,7 +276,7 @@ export function installCameraControls(
     if (getMode() === "pan") {
       if (clickedNode) {
         if (selectedNode && selectedNode !== clickedNode) {
-          selectedNode.setSelected(false);
+          if (!selectedNode.destroyed) selectedNode.setSelected(false);
         }
         selectedNode = clickedNode;
         selectedNode.setSelected(true);
@@ -145,7 +292,7 @@ export function installCameraControls(
         canvas.style.cursor = "move";
       } else {
         if (selectedNode) {
-          selectedNode.setSelected(false);
+          if (!selectedNode.destroyed) selectedNode.setSelected(false);
           selectedNode = null;
           onSelectNode(null);
         }
@@ -158,6 +305,16 @@ export function installCameraControls(
   };
 
   const onMove = (e: PointerEvent) => {
+    if (deleteHold) {
+      const moved = Math.hypot(
+        e.clientX - deleteHold.screenX,
+        e.clientY - deleteHold.screenY,
+      );
+      if (moved > CAMERA.DELETE_MOVE_CANCEL_PX) {
+        cancelDeleteHold();
+      }
+    }
+
     if (activePointers.has(e.pointerId)) {
       activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     }
@@ -218,6 +375,11 @@ export function installCameraControls(
   };
 
   const onUp = (e: PointerEvent) => {
+    if (e.pointerType === "mouse" && e.button === 2) {
+      cancelDeleteHold();
+      return;
+    }
+
     activePointers.delete(e.pointerId);
     if (activePointers.size < 2) {
       lastPinchDist = null;
@@ -227,7 +389,6 @@ export function installCameraControls(
       let snappedX = Math.round(draggingNode.data.x / GRID_SNAP) * GRID_SNAP;
       let snappedY = Math.round(draggingNode.data.y / GRID_SNAP) * GRID_SNAP;
 
-      // If the snapped position exceeds the max link length, we need to find a valid position
       if (
         scene.links.exceedsMaxLength(
           draggingNode.data.id,
@@ -306,7 +467,6 @@ export function installCameraControls(
           "warning",
         );
       } else {
-        // Looking for a free space to snap to avoid overlapping
         let isOccupied = true;
         while (isOccupied) {
           isOccupied = scene.nodes
@@ -341,44 +501,6 @@ export function installCameraControls(
 
   const onContextMenu = (e: MouseEvent) => {
     e.preventDefault();
-    const rect = canvas.getBoundingClientRect();
-    const sx = e.clientX - rect.left;
-    const sy = e.clientY - rect.top;
-    const worldPos = camera.screenToWorld(
-      sx,
-      sy,
-      app.screen.width,
-      app.screen.height,
-    );
-
-    const clickedNode = scene.nodes.hitTest(worldPos.x, worldPos.y);
-    if (clickedNode) {
-      // Preventing deletion of internet node
-      if (clickedNode.data instanceof ExternalNode) {
-        onAlert(
-          "Интернет нельзя удалить, это внешняя среда!",
-          e.clientX,
-          e.clientY,
-          "error",
-        );
-        return;
-      }
-
-      if (selectedNode === clickedNode) {
-        selectedNode = null;
-        onSelectNode(null);
-      }
-      // deletion callback
-      onDeleteNode(clickedNode.data.id, e.clientX, e.clientY);
-      scene.links.removeByNode(clickedNode.data.id);
-      scene.nodes.remove(clickedNode.data.id);
-      return;
-    }
-
-    const clickedLinkId = scene.links.hitTest(worldPos.x, worldPos.y);
-    if (clickedLinkId) {
-      scene.links.remove(clickedLinkId);
-    }
   };
 
   const onWheel = (e: WheelEvent) => {
@@ -407,17 +529,21 @@ export function installCameraControls(
   window.addEventListener("pointermove", onMove);
   window.addEventListener("pointerup", onUp);
   window.addEventListener("pointercancel", onUp);
+  window.addEventListener("blur", cancelDeleteHold);
   canvas.addEventListener("contextmenu", onContextMenu);
   canvas.addEventListener("wheel", onWheel, { passive: false });
   canvas.style.cursor = getMode() === "pan" ? "grab" : "crosshair";
 
   const dispose = () => {
+    app.ticker.remove(onHoldTick);
+    holdGraphics.destroy();
     canvas.removeEventListener("pointerdown", onDown);
     window.removeEventListener("pointermove", onMove);
     window.removeEventListener("pointerup", onUp);
     window.removeEventListener("pointercancel", onUp);
+    window.removeEventListener("blur", cancelDeleteHold);
     canvas.removeEventListener("contextmenu", onContextMenu);
     canvas.removeEventListener("wheel", onWheel);
   };
-  return { dispose, resetSelection };
+  return { dispose, resetSelection, clearSelection };
 }

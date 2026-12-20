@@ -1,5 +1,14 @@
 import { Container, Graphics, Text, TextStyle } from "pixi.js";
-import { createLink, type Link, type NodeTypes } from "./Types";
+import {
+  createLink,
+  CryptoNode,
+  FirewallNode,
+  IDSNode,
+  RouterNode,
+  ServerNode,
+  type Link,
+  type NodeTypes,
+} from "./Types";
 import type { NodeLayer } from "./NodeLayer";
 import { COLOR, NODE } from "../Config";
 
@@ -136,6 +145,7 @@ export class LinkLayer {
   }
 
   // Method to find the best path using Dijkstra's algorithm, considering node load and type
+  // Method to find the best path using Dijkstra's algorithm, considering node load, type and router mode
   private findBestPathDijkstra(
     startNodeId: string,
     isTarget: (nodeId: string) => boolean,
@@ -167,6 +177,11 @@ export class LinkLayer {
       }
 
       const currentCost = dist.get(currentId) ?? Infinity;
+      const currentNode = this.nodeLayer.get(currentId);
+      const routerMode =
+        currentNode?.data instanceof RouterNode
+          ? currentNode.data.routingMode
+          : "balanced";
 
       for (const nextId of this.getNeighbors(currentId)) {
         if (visited.has(nextId)) continue;
@@ -187,7 +202,24 @@ export class LinkLayer {
         const cap = Math.max(1, nextNode.data.maxCapacity);
         const loadRatio = nextNode.data.currentLoad / cap;
         const overloadPenalty = nextNode.data.currentLoad >= cap ? 50 : 0;
-        const stepCost = 1 + loadRatio * 12 + overloadPenalty;
+
+        let stepCost: number;
+        if (routerMode === "shortest") {
+          stepCost = 1;
+        } else if (routerMode === "secure") {
+          const isSecurityNode =
+            nextNode.data instanceof CryptoNode ||
+            nextNode.data instanceof IDSNode ||
+            nextNode.data instanceof FirewallNode;
+          const baseCost = isSecurityNode
+            ? 1
+            : nextNode.data instanceof RouterNode
+              ? 6
+              : 20;
+          stepCost = baseCost + loadRatio * 10 + overloadPenalty;
+        } else {
+          stepCost = 5 + loadRatio * 12 + overloadPenalty;
+        }
 
         const newCost = currentCost + stepCost;
         if (newCost < (dist.get(nextId) ?? Infinity)) {
@@ -201,15 +233,23 @@ export class LinkLayer {
     return null;
   }
 
-  // Best server path
+  // Best server path (considering server role)
   findOptimalServerPath(
     startNodeId: string,
   ): { path: string[]; targetId: string } | null {
+    const startNode = this.nodeLayer.get(startNodeId);
+    if (!startNode) return null;
+
     const path = this.findBestPathDijkstra(startNodeId, (id) => {
       const node = this.nodeLayer.get(id);
-      return (
-        !!node && node.data.type === "server" && node.data.status === "active"
-      );
+      if (
+        !node ||
+        !(node.data instanceof ServerNode) ||
+        node.data.status !== "active"
+      ) {
+        return false;
+      }
+      return node.data.acceptsFrom(startNode.data.type);
     });
     if (!path) return null;
     return { path, targetId: path[path.length - 1] };
@@ -240,14 +280,22 @@ export class LinkLayer {
     startNodeId: string,
     targetTypes: NodeTypes[],
   ): { path: string[]; targetId: string } | null {
-    const candidates = this.nodeLayer
-      .getAll()
-      .filter(
-        (n) =>
-          n.data.id !== startNodeId &&
-          n.data.status === "active" &&
-          targetTypes.includes(n.data.type),
-      );
+    const startNode = this.nodeLayer.get(startNodeId);
+    if (!startNode) return null;
+
+    const candidates = this.nodeLayer.getAll().filter((n) => {
+      if (
+        n.data.id === startNodeId ||
+        n.data.status !== "active" ||
+        !targetTypes.includes(n.data.type)
+      ) {
+        return false;
+      }
+      if (n.data instanceof ServerNode) {
+        return n.data.acceptsFrom(startNode.data.type);
+      }
+      return true;
+    });
     if (candidates.length === 0) return null;
 
     const shuffled = [...candidates].sort(() => Math.random() - 0.5);

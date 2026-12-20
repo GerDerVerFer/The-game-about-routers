@@ -1,5 +1,5 @@
 import type { Application } from "pixi.js";
-import { REPUTATION } from "../Config";
+import { ECONOMY, REPUTATION } from "../Config";
 import type { DayCycleManager } from "../Modules/Daycycle";
 
 export type ToolMode = "pan" | "connect";
@@ -30,6 +30,9 @@ export class HUD {
     document.getElementById("speed-1")!,
     document.getElementById("speed-2")!,
   ];
+  private readonly catalogBtns = Array.from(
+    document.querySelectorAll<HTMLButtonElement>("#catalog [data-add]"),
+  );
 
   constructor(private app: Application) {
     this.panBtn.addEventListener("click", () => this.setMode("pan"));
@@ -47,6 +50,12 @@ export class HUD {
       (e.currentTarget as HTMLButtonElement).blur();
       this.setTimeScale(2);
     });
+    for (const btn of this.catalogBtns) {
+      const kind = btn.dataset.add ?? "";
+      const cost = ECONOMY.COST[kind] ?? 0;
+      const costEl = btn.querySelector<HTMLElement>(".node-cost");
+      if (costEl) costEl.innerText = `$${cost}`;
+    }
   }
 
   public setOnExitConnectMode(cb: () => void): void {
@@ -92,6 +101,11 @@ export class HUD {
     this.budgetEl.style.color = budget >= 0 ? "#4ade80" : "#f87171";
     this.incomeEl.innerText = `+$${income}/с`;
     this.upkeepEl.innerText = `-$${upkeep}/с`;
+    for (const btn of this.catalogBtns) {
+      const kind = btn.dataset.add ?? "";
+      const cost = ECONOMY.COST[kind] ?? 0;
+      btn.classList.toggle("too-expensive", budget < cost);
+    }
   }
 
   public updateReputation(reputation: number): void {

@@ -13,6 +13,20 @@ const HACK_MESSAGES = [
   "Взлом! Может поставить Фаервол?",
 ];
 
+const NO_INTERNET_MESSAGES = [
+  "Опять? Как мне работать без интернета?",
+  "У меня 1С не грузится! Нет доступа в Интернет!",
+  "Почта не грузится! Где интернет?",
+  "Айтишники! Почините интернет!",
+];
+
+const NO_SERVER_MESSAGES = [
+  "Сервер не отвечает! База недоступна!",
+  "Нет связи с сервером! Работа встала.",
+  "Внутренний портал отвалился!",
+  "А где сервер?",
+];
+
 export class AlertsManager {
   constructor(
     private app: Application,
@@ -60,5 +74,16 @@ export class AlertsManager {
 
   public getRandomHackMessage(): string {
     return HACK_MESSAGES[Math.floor(Math.random() * HACK_MESSAGES.length)];
+  }
+  public getRandomNoInternetMessage(): string {
+    return NO_INTERNET_MESSAGES[
+      Math.floor(Math.random() * NO_INTERNET_MESSAGES.length)
+    ];
+  }
+
+  public getRandomNoServerMessage(): string {
+    return NO_SERVER_MESSAGES[
+      Math.floor(Math.random() * NO_SERVER_MESSAGES.length)
+    ];
   }
 }

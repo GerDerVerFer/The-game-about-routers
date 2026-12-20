@@ -51,6 +51,7 @@ export class NodeView extends Container {
   }
 
   public updateVisuals() {
+    if (this.destroyed || this.bg.destroyed) return;
     this.bg.clear();
 
     const nextLabel = this.data.getDisplayLabel();

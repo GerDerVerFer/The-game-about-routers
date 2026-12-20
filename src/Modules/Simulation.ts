@@ -294,10 +294,11 @@ export class GameSimulation {
           }
         } else if (node.data.canPenalizeNoRoute()) {
           this.changeReputation(-REPUTATION.PENALTY_NO_ROUTE);
+          const msg = wantsExternal
+            ? this.alerts.getRandomNoInternetMessage()
+            : this.alerts.getRandomNoServerMessage();
           this.alerts.showWorldAlert(
-            wantsExternal
-              ? `Нет доступа в Интернет! -${REPUTATION.PENALTY_NO_ROUTE}% реп.`
-              : `Нет связи с сервером! -${REPUTATION.PENALTY_NO_ROUTE}% реп.`,
+            `${msg} -${REPUTATION.PENALTY_NO_ROUTE}% реп.`,
             node.data.x,
             node.data.y,
             "warning",

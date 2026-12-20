@@ -1,8 +1,8 @@
 // ============================================================================
 // WORLD CONSTANTS
 export const WORLD = {
-  WIDTH: 4000,
-  HEIGHT: 3000,
+  WIDTH: 2200,
+  HEIGHT: 1500,
 } as const;
 
 // ============================================================================
@@ -11,6 +11,8 @@ export const CAMERA = {
   MIN_ZOOM: 0.5,
   MAX_ZOOM: 2.0,
   ZOOM_STEP: 1.1,
+  DELETE_HOLD_MS: 500,
+  DELETE_MOVE_CANCEL_PX: 12,
 } as const;
 
 // ============================================================================
@@ -94,7 +96,7 @@ export const NODE = {
 // ============================================================================
 // ECONOMIC CONSTANTS
 export const ECONOMY = {
-  START_BUDGET: 5000,
+  START_BUDGET: 50000,
   VIRUS_CHANCE: 0.15,
   PENALTY: 300,
   COST: {
@@ -105,10 +107,10 @@ export const ECONOMY = {
     crypto: 1500.0,
     ids: 1200.0,
   } as Record<string, number>,
-  UPKEEP_PER_NODE: 5,
-  INCOME_PER_CLIENT: 10, // Client Server
-  INCOME_CLIENT_EXTERNAL: 15, // Internet client
-  INCOME_PER_EXTERNAL: 25,
+  UPKEEP_PER_NODE: 2,
+  INCOME_PER_CLIENT: 15, // Client Server
+  INCOME_CLIENT_EXTERNAL: 20, // Internet client
+  INCOME_PER_EXTERNAL: 30, // External Server
   BANKRUPCY_TIME: 60, // seconds
   REFUND_USED: 0.5,
   ENCRYPTED_INCOME_MULT: 2.5,

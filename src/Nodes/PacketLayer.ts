@@ -49,6 +49,7 @@ export class PacketLayer {
     const packet = createPacket(path, type, sourceId, targetId, isResponse);
     packet.isEncrypted = isEncrypted;
     packet.isStealth = isStealth;
+    packet.isExternal = fromNode.data.type === "external";
     this.packets.set(packet.id, packet);
 
     const view = new Graphics();
