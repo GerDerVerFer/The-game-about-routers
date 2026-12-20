@@ -10,6 +10,7 @@ import {
   type FirewallCondition,
   type RouterMode,
   type ServerRole,
+  SwitchNode,
 } from "../Nodes/Types";
 import type { AlertsManager } from "./Alerts";
 
@@ -73,8 +74,8 @@ export class InspectorPanel {
             : nodeView.data instanceof ServerNode
               ? `srv_${nodeView.data.role}`
               : "";
-
-    const stateKey = `${nodeView.data.status}_${loadRounded}_${rebootRounded}_${installProgress}_${extraState}`;
+    const portsUsed = this.scene.links.getNeighborCount(nodeView.data.id);
+    const stateKey = `${nodeView.data.status}_${portsUsed}_${loadRounded}_${rebootRounded}_${installProgress}_${extraState}`;
     if (
       !force &&
       document.activeElement instanceof HTMLSelectElement &&
@@ -132,9 +133,13 @@ export class InspectorPanel {
       statusHtml += `<button id="btn-toggle" style="background: #4ade80; color: #171b24; border: none; padding: 10px; width: 100%; border-radius: 4px; font-weight: bold; cursor: pointer; margin-top: 12px;">Включить [E]</button>`;
     }
 
+    const portsColor =
+      portsUsed >= nodeView.data.maxPorts ? "#f59e0b" : "#94a3b8";
+
     this.contentEl.innerHTML = `
       <p><strong>ID:</strong> ${nodeView.data.id}</p>
       <p><strong>Тип:</strong> ${nodeView.data.type.toUpperCase()}</p>
+      <p><strong>Порты:</strong> <span style="color: ${portsColor};">${portsUsed} / ${nodeView.data.maxPorts}</span></p>
       <p><strong>Координаты:</strong> X: ${Math.round(nodeView.data.x)}, Y: ${Math.round(nodeView.data.y)}</p>
       <hr style="border-color: #2a2f3a; margin: 12px 0;" />
       ${statusHtml}
@@ -187,6 +192,9 @@ export class InspectorPanel {
         </div>
         <p style="color: #64748b; font-size: 11px; margin-top: 6px;">${hints[role]}</p>
       `;
+    }
+    if (node instanceof SwitchNode) {
+      html += `<p style="color: #94a3b8; font-size: 12px; margin-top: 8px;">L2-концентратор (8 портов). Локальный трафик внутри отдела не грузит Роутер.</p>`;
     }
 
     if (node instanceof FirewallNode) {

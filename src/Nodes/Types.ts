@@ -1,9 +1,18 @@
 /* eslint-disable @typescript-eslint/no-unused-vars */
+import { PORTS } from "../Config";
 export type NodeTypes =
-  "router" | "firewall" | "server" | "client" | "crypto" | "ids" | "external";
+  | "router"
+  | "switch"
+  | "firewall"
+  | "server"
+  | "client"
+  | "crypto"
+  | "ids"
+  | "external";
 
 export const NODE_LABELS: Record<NodeTypes, string> = {
   router: "Роутер",
+  switch: "Коммутатор",
   firewall: "Фаервол",
   server: "Сервер",
   client: "Клиент",
@@ -114,7 +123,8 @@ export abstract class BaseNode {
 
   currentLoad: number = 0;
   maxCapacity: number = 100;
-  spawnInterval: number = 0; // MS! Spawn interval for generating packets
+  maxPorts: number = 2;
+  spawnInterval: number = 0;
   spawnTimer: number = 0;
   packetsPerSpawn: number = 1;
 
@@ -123,6 +133,7 @@ export abstract class BaseNode {
     this.type = type;
     this.x = x;
     this.y = y;
+    this.maxPorts = PORTS[type] ?? 2;
   }
 
   public getGeneratedPacketDetails(
@@ -476,6 +487,18 @@ export class FirewallNode extends BaseNode {
   }
 }
 
+export class SwitchNode extends BaseNode {
+  constructor(x: number, y: number) {
+    super("switch", x, y);
+    this.maxCapacity = 36;
+    this.maxOverloadTime = 6000;
+  }
+
+  public getPacketLoadCost(_packet: Packet): number {
+    return 0.5;
+  }
+}
+
 // IDS IPS node detects malicious packets and can trigger alerts
 export class IDSNode extends BaseNode {
   ipsMode: boolean = false; // false = IDS , true = IPS
@@ -583,6 +606,8 @@ export function createNode(type: NodeTypes, x: number, y: number): BaseNode {
       return new ServerNode(x, y);
     case "router":
       return new RouterNode(x, y);
+    case "switch":
+      return new SwitchNode(x, y);
     case "crypto":
       return new CryptoNode(x, y);
     case "ids":

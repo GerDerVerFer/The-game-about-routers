@@ -306,6 +306,224 @@ canvas {
   font-weight: bold;
 }
 
+/* --- Контракты --- */
+/* --- Кнопка контрактов в шапке --- */
+#btn-contracts {
+  margin-left: auto;
+  background: #2a2f3a;
+  border: 1px solid #3f4552;
+  color: #cfd5de;
+  padding: 5px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: bold;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+#btn-contracts:hover {
+  background: #3f4552;
+  border-color: #636973;
+}
+
+#btn-contracts.has-active {
+  border-color: #38bdf8;
+  color: #38bdf8;
+}
+
+/* --- Виджет активного контракта --- */
+#contract-widget {
+  pointer-events: auto;
+  background: rgba(31, 36, 48, 0.94);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  border-radius: 8px;
+  padding: 6px 12px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+  min-width: 280px;
+  max-width: 100%;
+}
+
+#contract-widget.hidden {
+  display: none;
+}
+
+.contract-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-size: 12px;
+  font-weight: bold;
+  color: #e2e8f0;
+  margin-bottom: 4px;
+}
+
+#ui-contract-timer {
+  color: #38bdf8;
+  white-space: nowrap;
+}
+
+.contract-sla {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.sla-ok { color: #4ade80; }
+.sla-warn { color: #f59e0b; }
+.sla-bad { color: #f87171; }
+
+/* --- Модальное окно контрактов --- */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 18, 25, 0.78);
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.modal-backdrop.hidden {
+  display: none;
+}
+
+.modal-card {
+  background: #1f2430;
+  border: 1px solid #3f4552;
+  border-radius: 10px;
+  width: 100%;
+  max-width: 640px;
+  max-height: 85vh;
+  display: flex;
+  flex-direction: column;
+  padding: 18px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+}
+
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.modal-header h2 {
+  font-size: 17px;
+  color: #e2e8f0;
+}
+
+.modal-close {
+  background: #2a2f3a;
+  border: 1px solid #3f4552;
+  border-radius: 6px;
+  width: 30px;
+  height: 30px;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.modal-close:hover {
+  background: #3f4552;
+}
+
+.modal-subtitle {
+  font-size: 12px;
+  color: #94a3b8;
+  margin-bottom: 14px;
+}
+
+#contracts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.contract-item {
+  background: #171b24;
+  border: 1px solid #2a2f3a;
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.contract-item.is-active {
+  border-color: #38bdf8;
+}
+
+.contract-item.is-done {
+  border-color: rgba(74, 222, 128, 0.45);
+}
+
+.contract-item-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.contract-item-title {
+  font-size: 14px;
+  font-weight: bold;
+  color: #e2e8f0;
+}
+
+.contract-item-reward {
+  font-size: 12px;
+  color: #4ade80;
+  font-weight: bold;
+  white-space: nowrap;
+}
+
+.contract-item-desc {
+  font-size: 12px;
+  color: #94a3b8;
+  margin-bottom: 8px;
+  line-height: 1.4;
+}
+
+.contract-item-reqs {
+  font-size: 11px;
+  color: #cbd5e1;
+  margin-bottom: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.contract-btn {
+  padding: 7px 14px;
+  border-radius: 5px;
+  border: none;
+  font-size: 12px;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.contract-btn-accept {
+  background: #38bdf8;
+  color: #171b24;
+}
+
+.contract-btn-cancel {
+  background: #7f1d1d;
+  color: #fecaca;
+}
+
+.contract-btn:disabled {
+  background: #2a2f3a;
+  color: #64748b;
+  cursor: not-allowed;
+}
+
 /* --- Всплывающие алерты на схеме --- */
 .alert-popup {
   position: absolute;
@@ -366,6 +584,15 @@ canvas {
     padding: 1px 6px;
   }
 
+    #contract-tracker {
+    top: 104px;
+    bottom: auto;
+    left: 8px;
+    right: 8px;
+    width: auto;
+    padding: 8px 10px;
+  }
+  
   .speed-controls {
     padding-left: 6px;
     gap: 2px;
